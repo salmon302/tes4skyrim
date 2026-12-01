@@ -92,11 +92,12 @@ def running_package(bridge, ref: str, names) -> str:
         return 'RunningPackage=unreadable (%s)' % error
 
 
-def snapshot(bridge, line: dict, names, menus, out_dir: str) -> list:
+def snapshot(bridge, line: dict, names, menus, out_dir: str, extra_refs=()) -> list:
     """Text lines describing the game now, for the failed case `line`; also written to `out_dir`.
 
     `menus` is a callable returning (class, flags) per open menu. Quest variables come
-    from the console's `sqv`, references from `ACTOR_READS`.
+    from the console's `sqv`, references from `ACTOR_READS`; `extra_refs` adds the
+    failed case's own body references after them, 12 references in all.
     """
     quests, refs = named(line)
     out = ['menus: %s' % ', '.join(str(menu[0]) for menu in menus(bridge))]
@@ -106,7 +107,8 @@ def snapshot(bridge, line: dict, names, menus, out_dir: str) -> list:
         variables = VARIABLE.findall(bridge.console('sqv %s' % quest))
         stage = short(tes4_cases.console(bridge, 'GetStage %s' % quest, names)[1])
         out.append('%s: stage %s; %s' % (quest, stage, ' '.join('%s=%s' % pair for pair in variables)))
-    out += [read_ref(bridge, ref, names) for ref in refs[:8]]
+    picked = list(dict.fromkeys(list(refs) + list(extra_refs)))[:12]
+    out += [read_ref(bridge, ref, names) for ref in picked]
     path = os.path.join(out_dir, 'fail_%s.txt' % line['case'])
     with open(path, 'w', encoding='utf-8') as handle:
         handle.write('\n'.join(out) + '\n')

@@ -28,6 +28,10 @@ import sys
 import warnings
 from pathlib import Path
 
+if __package__ in (None, ''):  # `python tools/validate/code_rules.py` puts only this folder on sys.path
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))))
+
 from tools.validate import code_rules_ast as D
 
 ROOT = Path(__file__).resolve().parent.parent.parent

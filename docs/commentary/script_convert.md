@@ -3255,6 +3255,64 @@ list, as are SKSE's `GetNthAlias`), about a frame each, the same stall the
 combat queue removed from the Nehrim mine exit. Each alias runs on its own
 thread, and the caller pays one `SendModEvent`.
 
+## A done stage is refused before the raw SetStage (2026-12-01, confirmed in game)
+<a id="setstage-refuses-a-done-stage"></a>
+
+**Code:** `script_convert/assemble.py` (`quest_restart`, `_repeats_stages`),
+`script_convert/static_scripts/TES4Polyfill.psc` (`SetStage`, `SetStageRepeat`),
+`script_convert/commands.py` (`stage`)
+
+TES4 does nothing when a script sets a stage that is already done. Skyrim's
+`Quest.SetStage` does not: on a STOPPED quest it STARTS it. Measured live on
+the instance (console `setstage FGC06Courier 55` on the stopped quest): the
+command reports "Stage 55 not found" yet the quest comes up Running at stage 0
+with a fresh script instance. The generated `TES4SetStage` refuses a done
+stage before anything else runs:
+
+- at the top of the helper, `If akQuest.GetStageDone(aiStage)` returns False,
+  so a poll's every-pass re-set is a no-op and never reaches the raw
+  `akQuest.SetStage`;
+- the same refusal stays inside `If !akQuest.IsRunning()` ahead of
+  `TES4Start`, which is the refusal the helper already had;
+- both refusals skip an Allow-Repeated-Stages quest
+  (`cross_ref.repeat_stage_quests`: Oblivion's Arena x4, TGExpelled, MS93,
+  SENQDMania, Dark09Retirement).
+
+`TES4Polyfill.SetStage`, the call site of a quest with no converted script,
+had no guard at all; it now refuses a done stage before `akQuest.SetStage`.
+Papyrus cannot read the Allow-Repeated-Stages flag (it is a QUST record flag),
+so a scriptless repeat-stage quest sets through the new
+`TES4Polyfill.SetStageRepeat`, which carries no refusal, and `commands.stage`
+routes there by `xref.repeat_stage_quests`. FalloutNV has nine such scriptless
+quests (vDialogueSL, Doctors, DialogueCrimeKarma, ...), and its doctor scripts
+re-set VDoctors on every visit.
+
+**Measured evidence (FGC06Courier, the Desolate Mine).** `FGC06Script`'s
+GameMode poll re-sets stage 40 on every pass behind `goblinsdead >= 10`. The
+stage-100 result calls `TES4Start(FGInterimConversation)`, which yields the VM:
+the poll's `TES4SetStage 40` entry lands between the fragment's
+`TES4SetStage 100` entry and its "set" line, the fragment then runs
+`FGC06Courier.Stop()`, and the poll's raw `SetStage(40)` in flight restarts the
+just-stopped quest. The corrupt end state measured in saves: `Running @40`,
+`goblinsdead 0`, `gaveweapon 0`, done-set `{40}` (the stages 10 and 20 gone).
+The stale state then cost the player: Burz's report line 00028889 (valid at
+stage 40..99) beat FGC07Heirloom's contract line 00009218 (needs FGC06 >=
+100), so `fgc07_contract` failed 0 of 3 (runs fg_14/15/16). Census
+(temp/fgc06_state/stopquest_census.py): 209 Oblivion quests stop themselves
+from a stage result and 186 are read back by later conditions; every
+`TES4Polyfill.SetStage` site (~120 scriptless-quest sites) shared the missing
+guard.
+
+**After the refusal:** the known repro context (chain_dirty.tes4test) ran 4
+times, 3 ending `Stopped @100, goblinsdead 10, gaveweapon 2` at every probe
+and in the checkpoint save (before the fix: 2 of 4 corrupted); the fourth took
+the authored casualties path (Rienna died, INFO 00027F85 set 110 and stopped
+the quest, variables intact, no corruption). report_probe passed 2 of 2 from
+the healthy fgc06_clear checkpoint; `fgc07_contract` passed 1 of 1 with Burz
+answering 00009218; and a re-ask of "Contract" on the completed quest
+(temp/fgc06_state/resurrection.tes4test) left FGC06Courier
+`Stopped @100, goblinsdead 10, gaveweapon 2`.
+
 ## ResetInterior sends moved-in references home (2026-09-24, confirmed in game)
 <a id="resetinterior-sends-moved-refs-home"></a>
 

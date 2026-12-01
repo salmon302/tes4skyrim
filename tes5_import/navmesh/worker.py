@@ -95,21 +95,28 @@ def init_worker(base_model_by_fid: dict, door_fids: set, collision_cache: str,
 def _verify_against_cache(job: dict, result: tuple) -> tuple:
     """Rebuild this cell and compare; on a mismatch RETURN THE FRESH BUILD.
 
-    The tag hashes sources, so it cannot see a shapely/GEOS or `.pyd` change.
-    This is the only check that catches a cache stale in a way the hash agrees
-    with -- and keeping the fresh result means a bad cache costs accuracy in no
-    cell at all, not even the ones sampled before the mismatch was known.
-
+    The tag hashes sources, so it cannot see a shapely/GEOS or `.pyd` change;
+    keeping the fresh result on a mismatch costs accuracy in no cell at all.
+    A rebuild that raises, finds nothing to build, or reports an error proves
+    nothing: the served build stays and the cell carries `verify_error`, so a
+    cache is never certified on a comparison that never ran.
     See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geometry
     """
     navm_bytes, meta = result
     stored = meta.get('geometry')
     if stored is None:
         return result
-    fresh_bytes, fresh_meta = _convert(job, None)
+    try:
+        fresh_bytes, fresh_meta = _convert(job, None)
+    except Exception as e:
+        fresh_meta = {'error': '%s: %s' % (type(e).__name__, e)}
+    fresh_meta = fresh_meta or {}
+    fresh = fresh_meta.get('geometry')
+    if fresh is None or fresh_meta.get('error'):
+        meta['verify_error'] = True
+        return result
     meta['verified'] = True
-    fresh = fresh_meta.get('geometry') if fresh_meta else None
-    if fresh is None or geom_equal(stored, fresh):
+    if geom_equal(stored, fresh):
         return result
     fresh_meta['verified'] = True
     fresh_meta['verify_mismatch'] = True

@@ -632,9 +632,11 @@ def package_markers() -> bytes:
 def build_psdt(rec: dict) -> bytes:
     """TES4 PSDT -> TES5 PSDT.
 
-    Same schedule concept in both games; the one real conversion is Duration,
-    which is HOURS in TES4 and MINUTES in TES5.  Miss it and a 6-hour sleep
-    package becomes a 6-minute nap.
+    Duration is HOURS in TES4 and MINUTES in TES5 (a 6-hour sleep package
+    must not become a 6-minute nap). TES4 accepts Duration=0 with an explicit
+    hour for the whole game hour (`end = start + duration`), so write 60
+    minutes: Skyrim's half-open window would otherwise match only the exact
+    start instant. hour=-1 keeps duration*60; Skyrim ignores duration there.
     """
     month = get_int(rec, 'PSDT.Month', -1)
     dow = get_int(rec, 'PSDT.DayOfWeek', -1)
@@ -648,8 +650,11 @@ def build_psdt(rec: dict) -> bytes:
     if hour < -1 or hour > 23:
         hour = -1
     minute = 0 if hour >= 0 else -1
+    duration = duration_hours * 60
+    if hour >= 0 and duration == 0:
+        duration = 60
     return struct.pack('<bbBbb3xi', _s8(month), _s8(dow), date & 0xFF,
-                       _s8(hour), _s8(minute), duration_hours * 60)
+                       _s8(hour), _s8(minute), duration)
 
 
 def _s8(v: int) -> int:
@@ -1133,10 +1138,51 @@ def _pick_follow(p: _Pick) -> Inputs:
     return i
 
 
+def _carried_object_target(p: _Pick) -> bool:
+    """A PTDT.Type=1 target naming a non-actor base with no sole placed reference: the actor carries the object (an item-drop escort)."""
+    if get_int(p.rec, 'PTDT.Type', -1) != 1 or _targets_player(p.rec):
+        return False
+    target = get_formid(p.rec, 'PTDT.Target')
+    return not p.ctx.is_actor_base(target) and not p.ctx.sole_placement(target)
+
+
+def _escort_target(p: _Pick) -> bytes:
+    """The escort template's Target input.
+
+    PTDT.Type=1 names a BASE record. A sole placed reference of that base IS
+    the escortee, routed like a specific reference (quest alias, else type-0).
+    A carried object never reaches here: _pick_escort sends it to Travel. The
+    runner-alias / Self fallback below therefore fires only for an ACTOR base
+    with no sole placement, whose routing is unchanged this pass.
+    See: docs/commentary/tes5_import_package.md#object-escort-targets
+    """
+    t_type, target, _count = struct.unpack('<iIi', p.tgt)
+    if t_type != 1:
+        return p.tgt
+    ref = p.ctx.sole_placement(target)
+    if not ref:
+        for runner in sorted(p.ctx.pack_runner_refs.get(p.pack_fid & 0x00FFFFFF) or ()):
+            alias = p.ctx.alias_for(p.pack_fid, remap_formid(runner))
+            if alias is not None:
+                return build_alias_target(alias)
+        return _null_target()
+    alias = p.ctx.alias_for(p.pack_fid, ref)
+    return build_alias_target(alias) if alias is not None else build_target(0, ref)
+
+
 def _pick_escort(p: _Pick) -> Inputs:
-    """Escort: exact, restarting whenever the escorted player returns in range; an NPC is escorted from anywhere."""
+    """Escort: exact, restarting whenever the escorted player returns in range; an NPC is escorted from anywhere.
+
+    A carried object is not an escortee: Travel to the PLDT destination
+    instead, so arrival ends the package and its OnPackageEnd script fires
+    (Skyrim's Escort with escortee == owner parks: measured 646 short of
+    FGC01QuillweaveMarker, procedure -1, package current).
+    See: docs/commentary/tes5_import_package.md#object-escort-targets
+    """
+    if _carried_object_target(p):
+        return _pick_travel(p)
     i = Inputs(escort_template())
-    i.set('target', p.tgt)
+    i.set('target', _escort_target(p))
     i.set('location', p.loc)
     if 'radius' in i.t.slots and not _targets_player(p.rec):
         i.set('radius', NPC_NEAR_RADIUS)

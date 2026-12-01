@@ -11,6 +11,7 @@ See: docs/commentary/headless_testing.md#tes4-quest-cases
 import os
 import re
 import struct
+import time
 
 from tes5_import.base.tes5_reader import masters, subrecords, walk, zstr
 from tools.live.game_bridge import Bridge, BridgeError
@@ -23,6 +24,10 @@ VANILLA_MASTERS = ('skyrim.esm', 'update.esm', 'dawnguard.esm', 'hearthfires.esm
 LIGHT_FLAG = 0x200
 #: Steps whose argument is a single reference the runner acts on.
 TARGET_STEPS = ('talk', 'activate', 'take', 'approach', 'defend', 'follow')
+#: Steps whose next token is a reference the failure snapshot reads when the case fails.
+REF_STEPS = ('moveto', 'approach', 'talk', 'follow', 'waitfor', 'activate')
+#: A reference token in a case body: a TES4-style name or an 8-hex FormID.
+REF_TOKEN = re.compile(r'^(?:[A-Za-z_]\w*|[0-9A-Fa-f]{8})$')
 COMPARE = re.compile(r'^(.*?)\s*(==|!=|>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)\s*$')
 QUEST_VAR = re.compile(r'^([A-Za-z_]\w*)\.([A-Za-z_]\w*)$')
 TARGETED = re.compile(r'^([A-Za-z_]\w*|[0-9A-Fa-f]{8})\.(.+)$')
@@ -40,6 +45,10 @@ GAME_ENCODING = 'cp1252'
 CONSOLE_WORDS = frozenset(('player', 'x', 'y', 'z'))
 #: Console commands that find their cell or worldspace by EditorID, so their arguments are never swapped.
 BY_NAME_COMMANDS = frozenset(('coc', 'cow'))
+#: Load commands (cell, worldspace, save): the load echoes the engine's condition queries into the reply.
+LOAD_COMMANDS = frozenset(('coc', 'cow', 'load'))
+#: One engine condition-query echo line inside a load command's reply (`GetStage >> 10.00`).
+QUERY_ECHO = re.compile(r'^\s*.+ >> \S+\s*$')
 #: How `sqv` prints a Papyrus bool.
 BOOLS = {'true': 1.0, 'false': 0.0}
 
@@ -189,6 +198,50 @@ def prepared_line(line: str, names: Names) -> str:
     return line
 
 
+def case_body(text: str, case: str) -> str:
+    """The lines of case-file `text` under `case`'s header, up to its `end`."""
+    header = re.search(r'(?im)^\s*case\s+%s\s*$' % re.escape(case), text)
+    if not header:
+        return ''
+    rest = text[header.end():]
+    end = re.search(r'(?im)^\s*end\s*$', rest)
+    return rest[:end.start()] if end else rest
+
+
+def step_ref(line: str) -> str:
+    """The reference token of `line`'s `probe` marker or step line, else ''."""
+    parts = line.split()
+    if len(parts) < 2 or parts[0].startswith('#'):
+        return ''
+    word, token = parts[0].lower(), parts[1].strip('"')
+    if word != 'probe' and word.rsplit('.', 1)[-1] not in REF_STEPS:
+        return ''
+    return token if REF_TOKEN.match(token) else ''
+
+
+def body_refs(body: str) -> list:
+    """`body`'s step and `probe` reference tokens, deduped in first-use order."""
+    found = []
+    for line in body.splitlines():
+        token = step_ref(line)
+        if token and token not in found:
+            found.append(token)
+    return found
+
+
+def runtime_id(token: str, names: Names) -> str:
+    """A known name's or TES4 FormID's runtime id in hex, else ''."""
+    fid = names.runtime(token) or (names.from_tes4(token) if HEX_ID.match(token) else 0)
+    return '%08X' % fid if fid else ''
+
+
+def case_refs(cases: str, case: str, names: Names) -> list:
+    """`case`'s body in file `cases` as runtime ids; unknown tokens stay authored."""
+    with open(cases, encoding=GAME_ENCODING, errors='replace') as handle:
+        tokens = body_refs(case_body(handle.read(), case))
+    return [runtime_id(token, names) or token for token in tokens]
+
+
 def resolved(text: str, names: Names) -> tuple:
     """(`ref` hex or None, command) for one console line: a leading `<name>.`
     becomes the target, and every argument that is a known name its hex FormID."""
@@ -205,8 +258,7 @@ def resolved(text: str, names: Names) -> tuple:
         token = match.group(0)
         if token.lower() in CONSOLE_WORDS:
             return token
-        fid = names.runtime(token) or (names.from_tes4(token) if HEX_ID.match(token) else 0)
-        return '%08X' % fid if fid else names.quest(token) or token
+        return runtime_id(token, names) or names.quest(token) or token
 
     return ref, (function + ' ' + TOKEN.sub(swap, args)).strip()
 
@@ -223,13 +275,18 @@ def console(bridge: Bridge, text: str, names: Names) -> tuple:
 
 
 def run_body(bridge: Bridge, body: str, names: Names) -> str:
-    """The runner's answer to a `run`: `1`, or `0 "<the failing line and output>"`."""
+    """The runner's answer to a `run`: `1`, or `0 "<the failing line and output>"`.
+    A `probe <ref>` line marks a failure-snapshot reference and reaches no console.
+    A load command's reply drops the engine's query-echo lines; its real lines stay."""
     for line in body.splitlines():
-        if line.strip():
-            ok, output = console(bridge, line, names)
-            print('run %s -> %s' % (line.strip(), output))
-            if not ok:
-                return '0 "%s: %s"' % (line.strip().replace('"', "'"), output.replace('"', "'")[:200])
+        if not line.strip() or line.split()[0].lower() == 'probe':
+            continue
+        ok, output = console(bridge, line, names)
+        if line.split()[0].lower() in LOAD_COMMANDS:
+            output = '\n'.join(s for s in output.splitlines() if not QUERY_ECHO.match(s)).strip()
+        print('run %s -> %s' % (line.strip(), output))
+        if not ok:
+            return '0 "%s: %s"' % (line.strip().replace('"', "'"), output.replace('"', "'")[:200])
     return '1'
 
 
@@ -283,12 +340,45 @@ def print_spoken(line: dict, names: Names) -> None:
     print('  [%s tick %s] %s: %s' % (line['during'], line['tick'], names.name_of(line['speaker']), line['text']))
 
 
-def answer(bridge: Bridge, request: dict, names: Names) -> str:
+class JudgeLog:
+    """Print changed verdicts and periodic summaries of repeated readings."""
+
+    def __init__(self, interval=10.0):
+        """The empty log, summarizing repeats inside `interval` seconds."""
+        self.interval = interval
+        self.last = None
+        self.at = 0.0
+        self.repeats = 0
+
+    def record(self, condition, verdict):
+        """Log a reading and retain repeated counts between reports."""
+        reading = (condition, verdict)
+        now = time.monotonic()
+        if reading == self.last and now - self.at < self.interval:
+            self.repeats += 1
+            return
+        self.flush()
+        print('judge %s -> %s' % reading)
+        self.last, self.at = reading, now
+
+    def flush(self):
+        """Print the number of identical readings suppressed since the last report."""
+        if self.repeats:
+            print('judge %s -> %s (%d repeated)' % (*self.last, self.repeats))
+            self.repeats = 0
+
+
+def answer(bridge: Bridge, request: dict, names: Names, log=None) -> str:
     """The answer-file text for one runner request line."""
     if 'run' in request:
+        if log:
+            log.flush()
         return run_body(bridge, request['run'], names)
     verdict = judge(bridge, request['judge'], names)
-    print('judge %s -> %s' % (request['judge'], verdict))
+    if log:
+        log.record(request['judge'], verdict)
+    else:
+        print('judge %s -> %s' % (request['judge'], verdict))
     return verdict
 
 

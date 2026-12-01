@@ -428,13 +428,13 @@ def _repeats_stages(conv, script: str) -> bool:
 def quest_restart(conv, tree, extends: str, name: str) -> list:
     """`TES4Start(quest)` and `TES4SetStage(quest, stage)`, keeping TES4 variables.
 
-    Skyrim's `Start()` on a stopped quest re-initialises its scripts, as does a
-    `SetStage` that starts it; TES4 kept its variables. The stage re-checks the
-    alias packages. A stopped quest is not started for a done stage unless it
-    allows repeated stages.
+    Skyrim's `Start()` on a stopped quest re-initialises its scripts, as does
+    a `SetStage` that starts it; TES4 kept its variables. A done stage of a
+    non-repeat quest never reaches the raw call or the start; an
+    Allow-Repeated-Stages quest is exempt.
     See: docs/commentary/script_convert.md#stopquest-converts-stop-run-bit
     See: docs/commentary/script_convert.md#setstage-start-keeps-variables
-    See: docs/commentary/script_convert.md#setstage-re-evaluates-alias-packages
+    See: docs/commentary/script_convert.md#setstage-refuses-a-done-stage
     """
     if extends != 'Quest':
         return []
@@ -445,8 +445,11 @@ def quest_restart(conv, tree, extends: str, name: str) -> list:
     out.append('  akQuest.Start()')
     out += [f'  akQuest.{prop} = v{i}' for i, (prop, _t) in enumerate(kept)]
     out += ['EndFunction', '',
-            f'Bool Function TES4SetStage({script} akQuest, Int aiStage) Global',
-            '  If !akQuest.IsRunning()']
+            f'Bool Function TES4SetStage({script} akQuest, Int aiStage) Global']
+    out += [] if _repeats_stages(conv, script) else ['  If akQuest.GetStageDone(aiStage)',
+                                                     '    Return False',
+                                                     '  EndIf']
+    out += ['  If !akQuest.IsRunning()']
     out += [] if _repeats_stages(conv, script) else ['    If akQuest.GetStageDone(aiStage)',
                                                      '      Return False',
                                                      '    EndIf']

@@ -79,6 +79,21 @@ def test_judge_reads_the_printed_value_and_compares():
     assert tes4_cases.judge(bridge, 'GetBogus Tutorial == 1', names()) == '-1 null'
 
 
+def test_judge_log_summarizes_repeats_and_keeps_changes(monkeypatch, capsys):
+    """Repeated readings are summarized without hiding value changes or periodic progress."""
+    now = [0.0]
+    monkeypatch.setattr(tes4_cases.time, 'monotonic', lambda: now[0])
+    log = tes4_cases.JudgeLog(interval=10)
+    log.record('stage', '0 1')
+    log.record('stage', '0 1')
+    now[0] = 10
+    log.record('stage', '0 1')
+    log.record('stage', '0 2')
+    assert capsys.readouterr().out.splitlines() == [
+        'judge stage -> 0 1', 'judge stage -> 0 1 (1 repeated)',
+        'judge stage -> 0 1', 'judge stage -> 0 2']
+
+
 def test_judge_reads_a_quest_variable_through_sqv():
     """`Quest.var` reads the quest script's variable, a Papyrus bool as 0 or 1."""
     bridge = FakeBridge({'sqv Tutorial': 'Current stage: 10\n::DoorOpen_var = True\n::Count_var = 3\n'})
@@ -93,3 +108,70 @@ def test_run_body_stops_at_the_first_rejected_line():
     assert tes4_cases.run_body(bridge, 'player.moveto Cell_Door\n', names()) == '1'
     reply = tes4_cases.run_body(bridge, 'player.moveto Cell_Door\nbogus thing\n', names())
     assert reply.startswith('0 "bogus thing: Script command')
+
+
+CASES_TEXT = (
+    'case first\n'
+    'run\n'
+    'player.moveto Cell_Door\n'
+    'end\n'
+    'case broken\n'
+    'probe BaurusRef\n'
+    'run\n'
+    'player.moveto 0004BED7\n'
+    'activate 0004BED7\n'
+    'talk Baurus\n'
+    'player.moveto Cell_Door\n'
+    'moveto Nobody\n'
+    'follow\n'
+    'waitfor 5\n'
+    '# moveto Cell_Door\n'
+    'until 600 GetStageDone Tutorial 76\n'
+    'end\n'
+)
+
+
+def test_case_body_refs_take_step_and_probe_tokens_in_first_use_order():
+    """A case's step and probe tokens, each once, in the order its body uses them."""
+    body = tes4_cases.case_body(CASES_TEXT, 'broken')
+    assert tes4_cases.body_refs(body) == ['BaurusRef', '0004BED7', 'Baurus', 'Cell_Door', 'Nobody']
+    assert tes4_cases.case_body(CASES_TEXT, 'missing') == ''
+
+
+def test_case_refs_resolve_names_and_tes4_ids_like_run_commands(tmp_path):
+    """A case-body hex goes through from_tes4, a name through runtime; an unknown stays."""
+    cases = tmp_path / 'cases.tes4test'
+    cases.write_text(CASES_TEXT, encoding='utf-8')
+    assert tes4_cases.case_refs(str(cases), 'broken', names()) == [
+        '05000303', '0504BED7', '05000202', '05000404', 'Nobody']
+
+
+def test_run_body_passes_a_probe_marker_without_the_console():
+    """A probe line reaches no console command; the run still judges the other lines."""
+    bridge = FakeBridge({'player.moveto 05000404': ''})
+    assert tes4_cases.run_body(bridge, 'probe Cell_Door\nplayer.moveto Cell_Door\n', names()) == '1'
+    assert bridge.sent == [('player.moveto 05000404', None)]
+
+
+def test_run_body_drops_query_echoes_only_from_a_load_reply(capsys):
+    """A load command's reply drops `name >> value` echo lines and keeps every real
+    line; a non-load reply keeps its echo lines untouched."""
+    echoes = ('Prisoner is not carryable\nGetIsUsedItemType >> 0.00\n'
+              'Fighters Guild Porter is not carryable\nGetActorValue: Variable10 >> 0.00\n')
+    bridge = FakeBridge({'coc QASmoke': echoes,
+                         'player.moveto 05000404': 'GetStage >> 10.00'})
+    assert tes4_cases.run_body(bridge, 'coc QASmoke\n', names()) == '1'
+    printed = capsys.readouterr().out
+    assert '>>' not in printed
+    assert 'Prisoner is not carryable' in printed
+    assert 'Fighters Guild Porter is not carryable' in printed
+    assert tes4_cases.run_body(bridge, 'player.moveto Cell_Door\n', names()) == '1'
+    assert 'GetStage >> 10.00' in capsys.readouterr().out
+
+
+def test_a_rejected_load_line_keeps_its_error_message():
+    """A rejected load line's failure answer keeps the engine's error text, not the echoes."""
+    bridge = FakeBridge({'load nope': 'GetStage >> 10.00\nScript command "load" not found.'})
+    reply = tes4_cases.run_body(bridge, 'load nope\n', names())
+    assert reply.startswith('0 "load nope: Script command')
+    assert '>>' not in reply

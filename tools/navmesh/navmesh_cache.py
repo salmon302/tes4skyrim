@@ -79,6 +79,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 
 from core.subprocess_flags import POPEN_FLAGS
 from output_layout import DATA_ROOT
+from tes5_import.navmesh.cache_audit import VERIFY_FAILED_NAME
 
 MANIFEST_NAME = 'navmesh_cache_manifest.json'
 CACHE_DIRNAME = 'navmesh_geom_cache'
@@ -166,6 +167,66 @@ def discover_plugins(all_plugins: bool = False) -> list[str]:
     return [d for d in found if is_publishable(d)]
 
 
+def _cache_stamp(plugin: str):
+    """What the cache's CACHE_TAG file holds, or None when absent; absent reads as stale.
+
+    The stamp readers live here, not in the git hook, so a conversion never
+    imports the hook (which reads `pool.py`'s source, absent from TESRACT.exe).
+    """
+    try:
+        with open(os.path.join(cache_dir(plugin), 'CACHE_TAG')) as fh:
+            return fh.read().strip()
+    except OSError:
+        return None
+
+
+def verify_failed(plugin: str) -> str:
+    """Path of the plugin's VERIFY_FAILED record, or '' when it has none."""
+    path = os.path.join(cache_dir(plugin), VERIFY_FAILED_NAME)
+    return path if os.path.exists(path) else ''
+
+
+def uncertified_reason(plugin: str) -> str:
+    """Why this cache must not be published, or '' when it is certified.
+
+    One source of truth: an uncertified cache has no CACHE_TAG, carries one
+    that does not match the current navmesh sources, or stands under a
+    VERIFY_FAILED record.  The reason names which proof is missing.
+    See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geometry
+    """
+    if verify_failed(plugin):
+        return '%s stands: cached geometry did not reproduce' % VERIFY_FAILED_NAME
+    want = source_tag(plugin)
+    if not want:
+        return 'the current navmesh source tag cannot be computed'
+    have = _cache_stamp(plugin)
+    if have is None:
+        return 'CACHE_TAG is missing, so no run vouches for the entries'
+    return '' if have == want else 'CACHE_TAG does not match the current navmesh sources'
+
+
+def built_by_current_sources(claimed: str, want: str) -> bool:
+    """True when a candidate's claimed source tag is the current navmesh one."""
+    return bool(want) and claimed == want
+
+
+def _zip_source_tag(zip_path: str):
+    """The source_tag a candidate zip's manifest claims, or None when unreadable."""
+    try:
+        with zipfile.ZipFile(zip_path) as zf:
+            return json.loads(zf.read(MANIFEST_NAME)).get('source_tag')
+    except Exception:
+        return None
+
+
+def _release_source_tag(rel) -> str:
+    """What a cache release's notes claim its entries were built from, or ''."""
+    body = rel.get('body') or ''
+    marker = 'navmesh-source-tag:'
+    return body.split(marker, 1)[1].split('-->', 1)[0].strip() \
+        if marker in body else ''
+
+
 # ---------------------------------------------------------------------------
 # verify
 # ---------------------------------------------------------------------------
@@ -231,7 +292,16 @@ def verify(plugin: str, sample: int = 0, quiet: bool = False) -> dict:
 # ---------------------------------------------------------------------------
 
 def archive(plugin: str, out_dir: str, tag: str, quiet: bool = False) -> str | None:
-    """Zip a plugin's cache + manifest.  Returns the zip path, or None."""
+    """Zip a plugin's cache + manifest.  Returns the zip path, or None.
+
+    Refuses an uncertified cache (uncertified_reason), so only geometry a
+    verifying run vouched for may ship.  VERIFY_FAILED never ships: the zip
+    writes the *.pkl entries, the manifest and the stamp, nothing else.
+    """
+    why = uncertified_reason(plugin)
+    if why:
+        print('  %s: REFUSING to archive -- %s.' % (plugin, why))
+        return None
     info = verify(plugin, quiet=quiet)
     if not info['ok']:
         print('  %s: REFUSING to archive -- cache did not verify.' % plugin)
@@ -868,7 +938,9 @@ def install(plugin: str, tag: str | None, zip_path: str | None,
     a corrupt, truncated or 0-byte zip is exactly what a half-finished download
     leaves behind, and letting BadZipFile escape made one such file abort
     auto_install() entirely -- skipping the other drop-in candidates AND the
-    HTTPS fallback that would have fixed it.
+    HTTPS fallback that would have fixed it.  Only a source-tag mismatch
+    refuses an archive.
+    See: docs/commentary/tes5_import_navmesh.md#the-shared-navmesh-cache--design-rationale
     """
     tmp_zip = None
     if zip_path is None:
@@ -937,11 +1009,8 @@ def install(plugin: str, tag: str | None, zip_path: str | None,
         want_tag = source_tag(plugin)
         want_col = collision_hash(plugin)
 
-        # Only a SOURCE-TAG mismatch is worth refusing over.  The tag hashes the
-        # navmesh generator itself, so a different one means every single entry
-        # is keyed by code that no longer exists and the archive is pure dead
-        # weight -- installing it buys nothing and only muddies the cache dir.
-        if want_tag and manifest.get('source_tag') != want_tag:
+        if want_tag and not built_by_current_sources(
+                manifest.get('source_tag'), want_tag):
             print('\nWARNING: this cache was built by different navmesh code, '
                   'so every entry would miss.')
             print('Entries that do not match are regenerated automatically, so '
@@ -989,7 +1058,7 @@ def install(plugin: str, tag: str | None, zip_path: str | None,
         # self-validate either way, so the worst case stays "slow", not
         # "wrong".
         stamp = os.path.join(dest, 'CACHE_TAG')
-        if want_tag and manifest.get('source_tag') == want_tag:
+        if built_by_current_sources(manifest.get('source_tag'), want_tag):
             with open(stamp, 'w') as fh:
                 fh.write(want_tag)
         elif os.path.exists(stamp):
@@ -1123,26 +1192,108 @@ def _local_version_key() -> tuple | None:
 
 
 def cache_matches_tag(plugin: str, tag: str | None) -> bool:
-    """Was the cache built by the CURRENT navmesh code? Its CACHE_TAG stamp equals `tag`; never by mtime.
+    """Was the cache built by the CURRENT navmesh code? CACHE_TAG equals `tag`, never mtime.
 
-    An unstamped cache counts as stale. Lives here, not in the git hook, so a conversion never
-    imports the hook (which reads `pool.py`'s source, absent from TESRACT.exe).
     See: docs/commentary/tes5_import_navmesh.md#the-shared-navmesh-cache--design-rationale
     """
-    if tag is None:
-        return False
-    stamp = os.path.join(cache_dir(plugin), 'CACHE_TAG')
-    try:
-        with open(stamp) as fh:
-            return fh.read().strip() == tag
-    except OSError:
-        return False
+    return tag is not None and _cache_stamp(plugin) == tag
 
 
 def download_allowed(config: dict) -> bool:
     """False when the saved setting or NO_DOWNLOAD_ENV_VAR turns the download off."""
     opted_out = os.environ.get(NO_DOWNLOAD_ENV_VAR, '').strip().lower() in ('1', 'true')
     return not opted_out and config.get(DOWNLOAD_CONFIG_KEY) is not False
+
+
+def _fetch_install(plugin: str, asset: dict, quiet: bool) -> bool:
+    """Download one cache-release asset and install it; True when the cache is in place.
+
+    Announced BEFORE the transfer starts: this is a ~115 MB download in the
+    middle of a conversion, and a user watching the log must see what it is
+    doing rather than wonder whether the import has hung.
+    """
+    os.makedirs(os.path.join(data_root(), 'temp'), exist_ok=True)
+    tmp = os.path.join(data_root(), 'temp', asset_name(plugin))
+    if not quiet:
+        print('  Navmesh cache: downloading %s (%.0f MB) -- this replaces '
+              'minutes of navmesh generation.'
+              % (asset['name'], asset.get('size', 0) / (1 << 20)),
+              flush=True)
+    if not _download(asset['browser_download_url'], tmp, quiet=quiet):
+        if not quiet:
+            print('  Navmesh cache: download failed; generating normally.')
+        return False
+    rc = install(plugin, None, tmp)
+    try:
+        os.remove(tmp)
+    except OSError:
+        pass
+    if not quiet:
+        print('  Navmesh cache: %s' % (
+            'installed -- navmesh generation will be mostly skipped.'
+            if rc == 0 else
+            'downloaded cache does not match; generating normally.'))
+    return rc == 0
+
+
+def _current_release_asset(plugin: str, want: str):
+    """The cache-release asset built by the current navmesh sources, or None.
+
+    Only such an asset supersedes a VERIFY_FAILED mark.  Every release
+    claiming the current tag holds entries from the same navmesh code, so the
+    newest claim carries the most entries and no range ranking applies here.
+    """
+    matched = [r for r in _api_releases()
+               if built_by_current_sources(_release_source_tag(r), want)
+               and any(a.get('name') == asset_name(plugin)
+                       for a in r.get('assets', ()))]
+    if not matched:
+        return None
+    newest = max(matched, key=lambda r: r.get('created_at') or '')
+    return next(a for a in newest.get('assets', ())
+                if a.get('name') == asset_name(plugin))
+
+
+def _settled_outcome(plugin: str, quiet: bool, allow_download: bool):
+    """auto_install's final result when it settles here; None to run the candidates.
+
+    A current CACHE_TAG needs nothing.  A VERIFY_FAILED record marks cached
+    geometry that did not reproduce, so only an asset built by the CURRENT
+    navmesh sources may replace those entries (the hosted one only when
+    downloads are allowed); the record clears on the next verifying-clean run.
+    With no such asset the cache keeps its mark and its entries.  Silence here
+    reads as "the feature is broken".
+    See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geometry
+    """
+    failed = verify_failed(plugin)
+    if not failed:
+        if cache_matches_tag(plugin, source_tag(plugin)):
+            if not quiet:
+                print('  Navmesh cache: already up to date -- navmesh '
+                      'generation will be mostly skipped.')
+            return False
+        return None
+    want = source_tag(plugin)
+    for cand in find_dropins(plugin):
+        if not built_by_current_sources(_zip_source_tag(cand), want):
+            continue
+        if not quiet:
+            print('  Navmesh cache: found %s, installing...'
+                  % os.path.basename(cand))
+        if install(plugin, None, cand) == INSTALL_OK:
+            if not quiet:
+                print('  Navmesh cache: installed -- navmesh generation '
+                      'will be mostly skipped.')
+            return True
+    if allow_download:
+        asset = _current_release_asset(plugin, want)
+        if asset is not None:
+            return _fetch_install(plugin, asset, quiet)
+    if not quiet:
+        print('  Navmesh cache: left untouched -- %s marks cached geometry '
+              'that did not reproduce; a clean rebuild clears it.'
+              % os.path.basename(failed))
+    return False
 
 
 def auto_install(plugin: str, quiet: bool = False,
@@ -1168,14 +1319,9 @@ def auto_install(plugin: str, quiet: bool = False,
     exactly what would have happened without any of this.
     """
     try:
-        if cache_matches_tag(plugin, source_tag(plugin)):
-            # Say so.  Silence here is indistinguishable from the feature being
-            # broken -- users reported "it does not download" for a cache that
-            # was simply already in place and working perfectly.
-            if not quiet:
-                print('  Navmesh cache: already up to date -- navmesh '
-                      'generation will be mostly skipped.')
-            return False
+        settled = _settled_outcome(plugin, quiet, allow_download)
+        if settled is not None:
+            return settled
 
         # EVERY candidate, not just the best one.  A truncated or 0-byte file
         # at the shallowest level used to shadow a perfectly good nested zip
@@ -1280,12 +1426,7 @@ def auto_install(plugin: str, quiet: bool = False,
                     break
             if not found:
                 continue
-            body = rel.get('body') or ''
-            marker = 'navmesh-source-tag:'
-            exact = False
-            if marker in body and want:
-                got = body.split(marker, 1)[1].split('-->', 1)[0].strip()
-                exact = (got == want)
+            exact = built_by_current_sources(_release_source_tag(rel), want)
             # HIGHEST COVERING RANGE START FIRST; the source tag only breaks a
             # tie between equally-current releases.  Ranking the tag above the
             # range inverts that and picks an OBSOLETE cache: the source tag is
@@ -1309,33 +1450,7 @@ def auto_install(plugin: str, quiet: bool = False,
                       % (_local_version_str(), plugin))
             return False
 
-        os.makedirs(os.path.join(data_root(), 'temp'), exist_ok=True)
-        tmp = os.path.join(data_root(), 'temp', asset_name(plugin))
-        if not quiet:
-            # Announce loudly and BEFORE the transfer starts.  This is a
-            # ~115 MB download in the middle of a conversion; a user watching
-            # the log must be able to see what it is doing and why, rather than
-            # wondering whether the import has hung.
-            print('  Navmesh cache: downloading %s (%.0f MB) -- this replaces '
-                  'minutes of navmesh generation.'
-                  % (asset['name'], asset.get('size', 0) / (1 << 20)),
-                  flush=True)
-        if not _download(asset['browser_download_url'], tmp, quiet=quiet):
-            if not quiet:
-                print('  Navmesh cache: download failed; generating normally.')
-            return False
-
-        rc = install(plugin, None, tmp)
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        if not quiet:
-            print('  Navmesh cache: %s' % (
-                'installed -- navmesh generation will be mostly skipped.'
-                if rc == 0 else
-                'downloaded cache does not match; generating normally.'))
-        return rc == 0
+        return _fetch_install(plugin, asset, quiet)
     except Exception as exc:                      # never break an import
         if not quiet:
             print('  Navmesh cache: skipped (%s)' % exc)

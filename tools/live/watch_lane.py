@@ -13,6 +13,10 @@ import re
 import sys
 import time
 
+if __package__ in (None, ''):  # `python tools/live/watch_lane.py` puts only this folder on sys.path
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))))
+
 from tools.live import test_instance
 
 RESULT = re.compile(r'test: (PASS|FAIL)')

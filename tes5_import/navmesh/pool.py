@@ -1033,7 +1033,8 @@ def precompute_navmeshes(by_type: dict, writer, base_model_by_fid: dict,
     context is initialized HERE because `navm_verify.prepare` re-keys entries
     from it.  `collision_cache` is a path or a masters-first chain whose LAST
     entry is this plugin's own.  `master_navms` is master_navm_grid's map.
-    `stamp` False (a partial build) leaves the cache tag unstamped.
+    `stamp` False (a partial build), or a failed verification, leaves the cache
+    tag unstamped.
 
     See: docs/commentary/tes5_import_navmesh.md#pool-orchestration
     """
@@ -1069,9 +1070,9 @@ def precompute_navmeshes(by_type: dict, writer, base_model_by_fid: dict,
     cache = _generate(jobs, (seedable, regrow), n_workers,
                       (by_type, writer, (master_index, master_navms)))
 
-    navm_verify.report_verification(cache, geom_cache)
+    failed = navm_verify.report_verification(cache, geom_cache)
     if navm_verify.report_failures(cache):
         navm_verify.uncertify(geom_cache)
-    elif stamp:
+    elif stamp and not failed:
         stamp_navmesh_cache_tag(geom_cache)
     return cache

@@ -157,8 +157,26 @@ this document are a design aid, not the source of truth — inputs are positiona
 `InterruptFlags:u16`, `pad:u16`.
 
 `PSDT` (12 bytes): `Month:s8`, `DayOfWeek:s8`, `Date:u8`, `Hour:s8`, `Minute:s8`,
-`unused[3]`, `Duration:s32` **in minutes**. TES4 `PSDT.Duration` is in *hours* —
-multiply by 60. TES4 `PSDT.Time` is an hour → `Hour`, `Minute=0`. `-1` = Any.
+`unused[3]`, `Duration:s32` **in minutes**. TES4 `PSDT.Duration` is in *hours*:
+multiply by 60, except TES4 `Duration=0` with an explicit hour, which writes 60
+minutes (`build_psdt`). TES4 `PSDT.Time` is an hour → `Hour`, `Minute=0`. `-1` = Any.
+
+<a id="psdt-duration-zero-writes-60-minutes"></a>
+**Why `Duration=0` with an explicit hour writes 60 (measured 2026-11-30).** TES4's
+schedule check (fnv_decomp `IsHourInRange`, the byte-matching decomp of Oblivion's
+engine lineage) computes `end = start + duration`, and with duration 0 the only
+acceptance is `current == (int)start`, so such a pack is valid during the whole
+game hour H, identical to TES4 `Duration=1`. Skyrim's predicate (unpacked 1.6.1170
+exe, the check at rva 0x4962e0) accepts the half-open window
+`[start, start + D/60)` with midnight wrap, and hour -1 short-circuits at 0x49645a,
+so D=0 with an explicit hour would match only the exact float instant. hour=-1
+packs keep 0: vanilla pairs hour=-1 with 0 on 4,394 of 4,416 any-time packs.
+Positive durations are unchanged, including wrap packs (37 TES4 packs run past
+midnight). Blast radius on Oblivion.esm: exactly 273 packs, one byte each
+(0x00 → 0x3c at the duration field), 0 FormIDs moved, gone or new. In-game
+before/after: `MirisaDeliverMeat` was never current in 20 samples across game hours
+18.00-22.63 before, and was current at 18.00-18.87 and walking 204.75 → 2.68 units
+to its marker after (`temp/psdt_fix/after_mirisa_deliver.png`).
 
 `PLDT` (12 bytes): `Type:s32`, `Value:4`, `Radius:s32`. Types: 0 Reference,
 1 Cell, 2 Near Package Start Loc, 3 Near Editor Loc, 4 Object ID, 5 Object Type,
@@ -234,7 +252,9 @@ marker" all translate 1:1. This is the single biggest reason the schedules survi
 **the spatial data is not being approximated, it is being copied.**
 
 **Schedules carry over exactly.** `PSDT` is month/day-of-week/date/hour/duration in
-both games. The only conversion is hours → minutes on Duration. An NPC who ate at
+both games. The conversion is hours → minutes on Duration, with one exception:
+TES4 `Duration=0` with an explicit hour writes 60 minutes
+([rationale](#psdt-duration-zero-writes-60-minutes)). An NPC who ate at
 20:00 for 2 hours still does.
 
 **Conditions carry over** via the existing CTDA translator, which is what preserves
@@ -501,7 +521,8 @@ Each step is independently testable; **do not batch them**.
   `UNAM` order exactly; a swapped Float feeds "max radius" into "min radius".
   Drive both lists from one frozen `TEMPLATES` entry so they cannot drift.
 - **`PSDT` duration unit.** Hours (TES4) vs minutes (TES5). A 6-hour package
-  becomes 6 minutes if missed.
+  becomes 6 minutes if missed, and TES4 `Duration=0` with an explicit hour must
+  write 60, not 0 ([rationale](#psdt-duration-zero-writes-60-minutes)).
 - **Alias index churn.** If alias IDs shift between runs, Papyrus property
   bindings and `ALPC` links break. Assign deterministically.
 - **Package order is behavior.** Preserve TES4 `AIPackage[N]` order in `PKID`.
@@ -711,7 +732,7 @@ python tools/esm/pack_validate.py output/Oblivion.esm/Oblivion.esm \
        --ref "<SSE>/Data/Skyrim.esm" --summary
 ```
 
-It checks PKDT type/size, PKCU size, count-vs-ANAM agreement, UNAM presence and
+It checks PKDT type/size, PKCU size, data-input ANAM count vs PKCU.DataInputCount, UNAM presence and
 length, PLDT/PTDA type legality (rejecting the type-9 bug from §8), and — with
 `--ref` — full agreement with the template root on input count, PKCU version,
 UNAM order and ANAM type names. It flags the §8 bug on a synthetic pre-fix
@@ -843,7 +864,7 @@ Recorded so a later session does not re-litigate them.
 |---|---|
 | PKDT flag re-derivation | Matches xEdit `wbPackageFlags` (`wbDefinitionsCommon.pas:7635`) bit for bit. Both collisions handled: TES4 bit 3 `Lock Doors At Package Start` vs TES5 `Maintain Speed At Goal`; TES4 bit 20 `Armor Unequipped` vs TES5 `Ignore Combat`. |
 | PKDT dual format | `export_PACK` emits `PKDT.Format`, matching `wbPACKPKDTDecider` (4-byte subrecord = U16 flags + U8 type; 8-byte = U32 + U8). Measured: **561** old-format Oblivion packages, **zero** with any flag bit above 16 — so no flag is misread. Nehrim is 100% new-format. |
-| PSDT layout | 12 bytes `<bbBbb3xi>`, Duration hours→minutes, `minute=-1`. Confirmed against all **5,961** vanilla PSDTs. The nonzero bytes at `[5:8]` in some vanilla records are uninitialised garbage (`ababab`, ASCII fragments), not a field. |
+| PSDT layout | 12 bytes `<bbBbb3xi>`, Duration hours→minutes (TES4 `Duration=0` with an explicit hour writes 60, [rationale](#psdt-duration-zero-writes-60-minutes)), `minute=-1`. Confirmed against all **5,961** vanilla PSDTs. The nonzero bytes at `[5:8]` in some vanilla records are uninitialised garbage (`ababab`, ASCII fragments), not a field. |
 | PSDT DayOfWeek | `wbPackageScheduleDayOfWeekEnum` is a **shared** enum — identical 0..10 values incl. `Weekdays (MTWTF)`, `Weekends (SS)`, `Monday, Wednesday, Friday`. Oblivion's 306 day-scheduled packages copy through correctly. |
 | PSDT Date | Non-issue: 7,134/7,209 Oblivion and 1,900/1,900 Nehrim packages write 0, and all 5,961 vanilla records write 0. |
 | PTDA slot 3 = 0 | Re-confirmed: all **3,740** vanilla PTDA records write 0 across every target type. |
@@ -1040,6 +1061,52 @@ never from a loaded checkpoint, which starts every package fresh. Oblivion.esm l
 PACK phase so the list is complete (`pipeline_records._phases23_records`).
 Confirmed: `mq05_baurus_meeting` + `mq05_sewer_plan` in one session 3 of 3 (44g),
 restarts logged 7, 5 and 8 times (every full new-game run 42a / 43a / 44a had failed there).
+
+## Object-escort targets
+<a id="object-escort-targets"></a>
+
+**Code:** `packages/converter.py` `_carried_object_target`, `_pick_escort`,
+`_escort_target`.
+
+A TES4 Escort (PKDT.Type=2) whose PTDT.Type is 1 (Object ID) names a BASE
+record. Measured on export/Oblivion.esm (PACK.txt against the production
+placement index): **30 of the 75** escorts carry such a target. 26 of the 30
+name a carried object (a non-actor base with no sole placed reference: venison
+0102229B, placed 155 times and never alone, plus bread, goblin heads, drugs,
+cash), 3 name a base the plugin places exactly once, 1 names the Player base.
+
+The shipped rule, asserted in `tests/test_escort_when_near.py`:
+
+* A sole placed reference of the base IS the escortee, routed like any
+  specific reference: its quest alias when quest-owned, else a type-0 FormID.
+* A carried object has no escortee and converts to a plain Travel to the
+  package's PLDT destination. The PKDT conditions and flags ride along, and
+  Travel's arrival ends the package, so the record's OnPackageEnd block fires
+  (FGC01QuillweaveScript sets stage 80 there).
+* The escortee is never the runner itself (its own alias or PTDA type 6 Self).
+  Skyrim's Escort procedure stalls when escortee == owner: the distance reads
+  0, below Escort's Follower Min Distance (input 6 = 120), so the
+  escorted-follow check never runs. Measured live on the headless instance
+  2026-11-30: with the runner's quest alias as target, FGC01QuillWeaveDropPackage
+  stayed current (GetIsCurrentPackage 1, GetCurrentAIProcedure -1) and
+  Quill-Weave froze 646 units short of FGC01QuillweaveMarker for 90+ seconds;
+  resetai nudged her ~45 units and she stopped again.
+
+One Object-ID escort names an ACTOR base with no sole placement
+(MS40HalLiurzEscortPlayer, Player base) and keeps its earlier routing this
+pass; the Player base resolves as the player reference and never reaches the
+escortee fallback.
+
+In-game verification coverage from the headless instance, 2026-11-30:
+SkingradSalmoBreadDelivery1 became the current package at game hour 12.2 and
+Salmo walked toward the exit until an engine MovementBlocked package froze him
+at (111.55, -125.34) and he never left the house within 1800 ticks.
+MirisaDeliverMeat never became current in live samples at game hours 18.00
+through 22.63 with venison carried and MS46 complete, so the case's arrival
+read came from her wander package passing the marker. OrumGangMagulDeliverDrugs
+never became current in its case (game hour set to 6.5, the 1800-tick wait ran
+the hour to 14.83) with skooma carried; she ended on aaaDefaultHomeOwner and its
+DayOfWeek=5 gate was not isolated.
 
 ## A quest package that ran today steps aside
 <a id="script-packages-go-first"></a>
@@ -1327,3 +1394,43 @@ from vanilla, did. With the escort restart removed, Baurus (run 60, sewer replay
 MQ05BaurusOpenSewerDoor (0xFFFB), went to react to a rat the player killed by the
 wheel (lying 17 above the floor), and stood on type-25 package FF000EB8 for 3600 ticks
 ("Over here!"); `evp` ended it. `build_pkdt` drops 0x08 too.
+
+
+<a id="windowed-packs-starve-behind-an-any-time-pack"></a>
+## Windowed packs starve behind an any-time pack (OPEN, measured 2026-11-30)
+
+**Code:** `tes5_import/packages/actor_wiring.py`, `build_psdt`.
+
+OPEN divergence between the two engines' package pickers, measured on the shipped
+build. No fix is built.
+
+TES4 re-scans the actor's whole package list every actor update: fnv_decomp's
+`LowProcess::Update` goes to `CheckForNewPackage`, and
+`PackageList::FindCurrentPackage` takes the first match in authored order, so a
+windowed pack preempts whatever is running the moment its window opens. Skyrim
+re-evaluates only when the running pack's own schedule window ends, plus explicit
+events. An unscheduled any-time current pack (hour=-1, Duration=0, such as
+`aaaDefaultHomeOwner`) is therefore left running, and every windowed pack behind
+it in the list starves. The starvation is interior (or session-state) dependent:
+interior actors were never re-evaluated (0 of 24 samples across 93% of the
+window), while exterior actors self-healed about 4 to 6 game minutes into the
+window in two control runs.
+
+Measured on the shipped build: 0 of 24 samples across 93% of a 14:00-16:00 window
+with the default running (`CheydinhalOrumGangMeeting`, no gates, above it at list
+index 7), while a scheduled current pack (lunch 12:00-14:00) hands over to the
+meeting within one 15 s sample at its window end. Salmo's bread window starved
+the same way behind the same default. The actor's list order is authored and
+preserved: `actor_wiring.py` keeps TES4 order.
+
+Fix shapes, not built: a runtime tick that re-evaluates an actor whose current
+pack is unscheduled while a listed pack's schedule is valid, or a picker-level
+trigger. The re-evaluation must run the engine's package-picker walk, not
+EvaluatePackage: measured on the starving actor, a console `resetai` picks the
+starving pack immediately while `evp` does not (its effect matched the
+no-command control).
+
+A second measured signature intersects this class: actors frozen in engine type-36
+MovementBlocked packages (Salmo at (111.41, -130.46) across a whole window; the
+[worklog](../audits/oblivion_quest_runs.md)'s stair/ramp stalls) are a separate
+open item.

@@ -12,7 +12,8 @@ Engine facts this encodes (GOG 1.6.659 RVAs):
     are NOT in that switch — they are consumed by the data-input reader.
   * 0x404710 is the data-input reader.  It is driven by PKCU.DataInputCount and
     runs REGARDLESS of PKCU.Template, reading exactly that many ANAM entries.
-    => #ANAM must equal PKCU.DataInputCount or inputs are lost/over-read.
+    => the data-input ANAMs (those before XNAM) must equal PKCU.DataInputCount
+    or inputs are lost/over-read; post-XNAM ANAMs are tree nodes, not inputs.
   * 0x404e10 resolves a procedure's logical slot: the container holds a value
     array and a parallel INDEX-BYTE array (the UNAM list); a procedure asking for
     slot N takes the entry whose UNAM byte == N.  => the UNAM list must match the
@@ -104,7 +105,11 @@ class Pack:
         self.pkdt = None
         self.pkcu = None
         self.anams = []
+        #: ANAMs seen before the record's XNAM; None when it has no XNAM.
+        self.data_anams = None
         self.unams = []
+        #: UNAMs seen before the record's XNAM; None when it has no XNAM.
+        self.data_unams = None
         self.xnam = None
         self.plds = []
         self.ptdas = []
@@ -121,6 +126,9 @@ class Pack:
             elif sig == 'UNAM':
                 self.unams.append(d[0] if d else None)
             elif sig == 'XNAM':
+                if self.data_anams is None:
+                    self.data_anams, self.data_unams = (list(self.anams),
+                                                        list(self.unams))
                 self.xnam = d[0] if d else None
             elif sig == 'PLDT':
                 self.plds.append(d)
@@ -145,6 +153,26 @@ class Pack:
     def version(self):
         return struct.unpack_from('<I', self.pkcu, 8)[0] if self.pkcu else None
 
+    @property
+    def input_anams(self):
+        """Data-input ANAMs before XNAM; all ANAMs when the record has no XNAM."""
+        return self.anams if self.data_anams is None else self.data_anams
+
+    @property
+    def input_unams(self):
+        """Data-input UNAMs before XNAM; all UNAMs when the record has no XNAM."""
+        return self.unams if self.data_unams is None else self.data_unams
+
+    @property
+    def has_tree(self):
+        """True when the record carries its own procedure nodes after XNAM."""
+        return self.data_anams is not None and len(self.anams) > len(self.data_anams)
+
+    @property
+    def unattached(self):
+        """True for an instance with no template and no procedure tree of its own."""
+        return not self.template and not self.has_tree
+
     def check(self, roots=None):
         """[(severity, message)] — engine-contract violations."""
         out = []
@@ -161,25 +189,26 @@ class Pack:
         if len(self.pkcu) != 12:
             out.append(('ERROR', f'PKCU is {len(self.pkcu)}B, expected 12'))
 
-        # The data-input reader (0x404710) is driven by this count.
-        if len(self.anams) != self.input_count:
+        if len(self.input_anams) != self.input_count:
             out.append(('ERROR',
                         f'PKCU.DataInputCount={self.input_count} but '
-                        f'{len(self.anams)} ANAM entries — the reader consumes '
-                        f'exactly the count, so inputs are lost or over-read'))
+                        f'{len(self.input_anams)} data-input ANAM entries — the '
+                        f'reader consumes exactly the count, so inputs are lost '
+                        f'or over-read'))
 
         # UNAM is the index-byte array 0x404e10 searches.
         if self.type == PKDT_TYPE_PACKAGE:
             if not self.unams:
                 out.append(('ERROR', 'instance has no UNAM index list — every '
                                      'procedure slot lookup will miss'))
-            elif len(self.unams) != self.input_count:
+            elif len(self.input_unams) != self.input_count:
                 out.append(('WARN',
-                            f'{len(self.unams)} UNAM bytes vs input count '
+                            f'{len(self.input_unams)} UNAM bytes vs input count '
                             f'{self.input_count}'))
-            if self.template in (None, 0):
+            if self.unattached:
                 out.append(('ERROR', 'PKDT.Type=18 (instance) but '
-                                     'PKCU.Template=0'))
+                                     'PKCU.Template=0 and no procedure tree — '
+                                     'the engine has nothing to run'))
 
         for d in self.plds:
             if len(d) != 12:
@@ -222,9 +251,9 @@ class Pack:
                                     f'UNAM {self.unams} != template {root.edid} '
                                     f'{r} — procedure slot lookups resolve to '
                                     f'the wrong inputs'))
-                if self.anams and root.anams:
+                if self.input_anams and root.anams:
                     ra = root.anams[:root.input_count or len(root.anams)]
-                    if self.anams != ra:
+                    if self.input_anams != ra:
                         out.append(('ERROR',
                                     f'ANAM types {self.anams} != template '
                                     f'{ra}'))
@@ -283,6 +312,7 @@ def main():
             print(f'PACK 0x{p.fid:08x} {p.edid}')
             print(f'  type={p.type} template=0x{(p.template or 0):08x} '
                   f'inputs={p.input_count} anams={len(p.anams)} '
+                  f'data_in={len(p.input_anams)} '
                   f'unams={p.unams}')
             for sev, msg in problems:
                 print(f'  [{sev}] {msg}')

@@ -1315,6 +1315,19 @@ bit 0 is set, bit 7 (Stage Wait) is clear, and `+0x248` is null. Line pick
 parent quest was not running") and the per-frame scene update (`0x3a05f0`) all
 apply this rule. `sqv`'s "State: Running" reads only the flag.
 
+**Confirmation (2026-11-30): a `.seq` packed inside the plugin's BSA is read.**
+Static: the seq reader (rva 0x1c27e0, entered from 0x1bb6c0) formats `SEQ\%s.SEQ`
+and opens it through the shared BSResource stream helper 0xd0a100 (factory
+0xd03e10 constructs ArchiveStream/CompressedArchiveStream; the reader performs no
+OS file open), so a `.seq` packed inside a plugin's BSA is found like any other
+resource. In-game A/B on the headless instance, a packed-only build with
+`seq\oblivion.seq` only inside `Oblivion.bsa` versus the same bytes loose in
+`Data\seq`: at a new game before any reload, every seq-listed probe topic held its
+full INFO count in both builds (CharGenMain 59, DAAzuraSpeech 6, Announcer 30,
+ICAnnouncer 34, SE01HaskillTalk 4, SE01GaiusTalk 2, GREETING_010133BF 20), while
+two unlisted-quest topics read 0 in both. Conclusion: the packed copy is read at
+new game, and no pipeline change is needed.
+
 ### <a id="startconversation-player-force-greet"></a>`StartConversation Player` is a real force greet (confirmed in game 2026-09-25)
 
 Papyrus cannot open the dialogue menu, so `X.StartConversation Player [topic]`

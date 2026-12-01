@@ -22,6 +22,13 @@ passes with 0, 10 and 20 s spent at the main menu first.
 
 ## <a id="instance"></a>The instance
 
+The local `conversion_config.json` can set `testInstancePath` to the first
+instance folder and `testUnpackedExe` to the unpacked game executable. Set
+`tes5DataPath` to the Skyrim Data folder to select its installation. When the
+game root has no `d3dcompiler_46.dll`, `testD3DCompilerPath` can name a copy
+from the Windows SDK; the instance copies it. Hard-linked game and output files
+must be on the same volume as the instance.
+
 `C:\Other Games\Skyrim Test`, built from **hard links** to only the vanilla
 files of the Steam install: the exe, the game-root DLLs, the five masters,
 `_ResourcePack`, `MarketplaceTextures.bsa` and the `Skyrim - *.bsa` archives,

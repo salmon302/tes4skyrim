@@ -29,8 +29,8 @@ _STAGE_FUNCS = (58, 59)
 #: Prefix of a `tested` entry that stands for a quest's stage rather than a variable.
 _STAGE_KEY = 'stage:'
 
-#: Statement opening a SetStage call (or its TES4SetStage wrapper), which runs that fragment INLINE.
-_SETSTAGE_RE = re.compile(r'^\s*\w[\w.]*\.(?:TES4)?SetStage\s*\(', re.IGNORECASE)
+#: Statement opening a SetStage call (or its TES4SetStage / SetStageRepeat wrapper), which runs that fragment INLINE.
+_SETSTAGE_RE = re.compile(r'^\s*\w[\w.]*\.(?:TES4)?SetStage(?:Repeat)?\s*\(', re.IGNORECASE)
 
 #: CTDA type bit: this condition is OR-ed with the next one.
 _OR_FLAG = 0x01
@@ -40,9 +40,9 @@ _STATE_WRITE_RE = re.compile(
     r'^\s*(?P<lhs>\w[\w.]*)\s*=\s*'
     r'(?:[-+]?[\d.]+|(?P<base>\w[\w.]*)\s*[-+]\s*[\d.]+)\s*(;.*)?$')
 
-#: A top-level `TES4Polyfill.SetStage(<quest>, <literal>)` or TES4SetStage form, the advance that must survive.
+#: A top-level TES4Polyfill.SetStage call (or SetStageRepeat), or a TES4SetStage form: the advance that must survive.
 _STAGE_ADVANCE_RE = re.compile(
-    r'^(\s*)(?P<call>(?:TES4Polyfill\.SetStage\((?P<quest>[A-Za-z_]\w*), '
+    r'^(\s*)(?P<call>(?:TES4Polyfill\.SetStage(?:Repeat)?\((?P<quest>[A-Za-z_]\w*), '
     r'|\w+\.TES4SetStage\((?P<wrapped>[A-Za-z_]\w*) as \w+, )(?P<stage>\d+)\))'
     r'\s*(?P<comment>;.*)?$', re.IGNORECASE)
 

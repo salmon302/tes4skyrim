@@ -18,6 +18,9 @@ VERIFY_DEFAULT = 40
 #: Env var overriding VERIFY_DEFAULT; 0 disables verification entirely.
 VERIFY_ENV_VAR = 'TESCONV_NAVMESH_VERIFY'
 
+#: Beside CACHE_TAG after a failed verification; lists the cells that did not reproduce.
+VERIFY_FAILED_NAME = 'VERIFY_FAILED'
+
 
 def verify_budget(explicit: int = None) -> int:
     """How many cells to verify: explicit value, else the env var, else default."""
@@ -77,6 +80,12 @@ def verified_count(cache: dict) -> int:
     return sum(1 for (_b, m) in cache.values() if m and m.get('verified'))
 
 
+def failed_rebuilds(cache: dict) -> list:
+    """Cells whose verification rebuild failed, as [(key, meta), ...]."""
+    return [(key, m) for key, (_b, m) in cache.items()
+            if m and m.get('verify_error')]
+
+
 def uncertify(geom_cache) -> bool:
     """Drop CACHE_TAG so the next run does not trust a cache that failed.
 
@@ -117,30 +126,74 @@ def report_failures(cache: dict) -> bool:
     return True
 
 
+def _record_verify_failed(geom_cache, bad, failed=()) -> None:
+    """Write the VERIFY_FAILED record beside CACHE_TAG, or drop it when both lists are empty.
+
+    One section per failure kind: first the cells that did not reproduce, then
+    the cells whose rebuild failed; each is a count header line, then one
+    `%08X %08X` cell/pgrd line per cell.  The file is read as plain text: the
+    cache tools only ever test for its presence.
+    See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geometry
+    """
+    if not geom_cache:
+        return
+    path = os.path.join(geom_cache[0], VERIFY_FAILED_NAME)
+    sections = (('cells that did not reproduce', bad),
+                ('cells that failed to rebuild', failed))
+    rows = []
+    for name, items in sections:
+        if items:
+            rows.append('%s: %d\n' % (name, len(items)))
+            rows += ['%08X %08X\n' % key for key, _m in items]
+    try:
+        if not rows:
+            os.remove(path)
+            return
+        with open(path, 'w') as fh:
+            fh.writelines(rows)
+    except OSError:
+        pass
+
+
 def report_verification(cache: dict, geom_cache) -> bool:
-    """Print the verification result; unstamp a cache that did not reproduce.
+    """Print the verification result; mark a cache that did not reproduce.
 
-    True when a mismatch was found.  The plugin is still correct either way:
-    a mismatching cell keeps the fresh build made to test it.
-
-    A mismatch means the cached geometry is not what this code builds -- which
-    the tag cannot detect, since it hashes sources rather than output.
+    True when a mismatch or a rebuild error was found: CACHE_TAG goes and a
+    VERIFY_FAILED record lists both kinds, so the cache tools refuse to ship
+    or overwrite the cache.  A rebuild error compared nothing and is never an
+    identical cell.  A clean verification removes the record.  The plugin is
+    correct either way: a mismatch keeps its fresh build, a rebuild error its
+    served one.
+    See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geometry
     """
     checked = verified_count(cache)
-    if not checked:
-        return False
     bad = report(cache)
-    if not bad:
+    failed = failed_rebuilds(cache)
+    if not (checked or bad or failed):
+        return False
+    if not (bad or failed):
+        _record_verify_failed(geom_cache, [])
         print('    Navmesh cache verified: %d cells rebuilt, all identical.'
               % checked)
         return False
-    print('    WARNING: navmesh cache FAILED verification -- %d/%d rebuilt '
-          'cells differ from the cached geometry.' % (len(bad), checked))
-    for (cell_fid, pgrd_fid), _m in bad[:10]:
-        print('      cell %08X pgrd %08X' % (cell_fid, pgrd_fid))
+    if bad:
+        print('    WARNING: navmesh cache FAILED verification -- %d/%d rebuilt '
+              'cells differ from the cached geometry.' % (len(bad), checked))
+        for (cell_fid, pgrd_fid), _m in bad[:10]:
+            print('      cell %08X pgrd %08X' % (cell_fid, pgrd_fid))
+    if failed:
+        print('    WARNING: %d cells failed to rebuild and verified nothing:'
+              % len(failed))
+        for (cell_fid, pgrd_fid), _m in failed[:10]:
+            print('      cell %08X pgrd %08X' % (cell_fid, pgrd_fid))
     uncertify(geom_cache)
-    print('      Mismatched cells used their FRESH build, so this plugin is '
-          'correct; the cache is now marked stale.')
+    _record_verify_failed(geom_cache, bad, failed)
+    if bad:
+        print('      Mismatched cells used their FRESH build, so this plugin '
+              'is correct; the cache is now marked stale.')
+    else:
+        print('      Failed rebuilds kept their served build, so this plugin '
+              'is correct; the cache is now marked stale.')
     return True
 
 

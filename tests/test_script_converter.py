@@ -5455,6 +5455,35 @@ class TestQuestStartDoesNotClobberSeededWrites:
         assert body.index('akQuest.SetStage(aiStage)') < body.index('TES4Polyfill.StageSet(akQuest)') \
             < body.index('Return done')
 
+    def test_setstage_refuses_a_done_stage_before_the_raw_call(self, converter):
+        """A done stage of a non-repeat quest never reaches the raw SetStage or its start.
+
+        See: docs/commentary/script_convert.md#setstage-refuses-a-done-stage
+        """
+        out = converter.convert_standalone(
+            'ArenaScript', 'scn ArenaScript\nshort n\nbegin gamemode\nend', 'Quest', 'ArenaScript')
+        body = out[out.index('Bool Function TES4SetStage('):].split('EndFunction')[0]
+        top = body.index('  If akQuest.GetStageDone(aiStage)')
+        refuse = body.index('Return False')
+        running = body.index('  If !akQuest.IsRunning()')
+        assert top < refuse < running < body.index('akQuest.SetStage(aiStage)')
+        assert body.index('TES4Start(akQuest)') > running
+
+    def test_polyfill_setstage_refuses_a_done_stage(self):
+        """The scriptless-quest SetStage refuses a done stage; SetStageRepeat does not.
+
+        See: docs/commentary/script_convert.md#setstage-refuses-a-done-stage
+        """
+        src = open('script_convert/static_scripts/TES4Polyfill.psc', encoding='utf-8').read()
+        start = src.index('Bool Function SetStage(Quest')
+        guarded = src[start:src.index('EndFunction', start)]
+        assert guarded.index('akQuest.GetStageDone(aiStage)') \
+            < guarded.index('akQuest.SetStage(aiStage)')
+        repeat = src.index('Bool Function SetStageRepeat(Quest')
+        plain = src[repeat:src.index('EndFunction', repeat)]
+        assert 'GetStageDone' not in plain
+        assert 'akQuest.SetStage(aiStage)' in plain
+
     def test_polyfill_stage_advance_is_lifted(self):
         """A scriptless quest's `TES4Polyfill.SetStage` is still lifted behind its GetStageDone guard."""
         from script_convert.conversation_sequence import split_stage_advances

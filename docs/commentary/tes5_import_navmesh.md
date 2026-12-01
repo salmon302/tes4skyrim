@@ -2351,6 +2351,12 @@ bandwidth per *month* — about three clones).
 
 Commands are in [CLAUDE.md](../../CLAUDE.md#shared-navmesh-cache).
 
+`install` refuses only a source-tag mismatch. The tag hashes the navmesh
+generator itself, so every entry in a mismatched archive keys to code that no
+longer exists: installing it buys nothing and only muddies the cache dir. A
+collision mismatch never refuses, because invalidation is per mesh and the
+rest of the archive still hits.
+
 ### <a id="geom-payload-version"></a>The `geom-vN` literal versions the PAYLOAD, not the inputs
 
 **Code:** `geom_hash` in `tes5_import/navmesh/from_pgrd.py`
@@ -2664,7 +2670,8 @@ reads `.git` ref files directly rather than spawning.
 <a id="verifying-a-cache-against-fresh-geometry"></a>
 
 **Code:** `pgrd_to_navm.geom_equal` / `geom_quantize`, `navm_worker.run_job`,
-`import_main._precompute_navmeshes`, `tools/navmesh/navmesh_cache.py adopt`.
+`import_main._precompute_navmeshes`, `cache_audit.report_verification`,
+`tools/navmesh/navmesh_cache.py adopt`.
 
 **A prover must build exactly as the import does, and must never store.** Two
 defects made a child plugin's cache look non-reproducible (Morrowind_ob, push
@@ -2721,6 +2728,28 @@ of cache hits on every run**, rebuilding those cells and comparing. A mismatch
 warns, drops the cache for the remainder of the run, and regenerates — so a
 wrong cache costs the sample, not silently wrong navmesh. This restores the
 "slow, never incorrect" guarantee that adoption otherwise weakens.
+
+**A failed verification leaves the cache uncertified, and the mark stays.**
+`cache_audit.report_verification` removes `CACHE_TAG` and writes a plain-text
+`VERIFY_FAILED` record beside it: one line with the count, then a `%08X %08X`
+cell/pgrd line per mismatching cell. An uncertified cache is one with no
+`CACHE_TAG` or with that record standing. `auto_install` leaves such a cache
+alone and says so; `navmesh_cache.archive` and `navmesh_cache_hook.py --run`
+refuse it, naming the plugin and the reason. A cached asset published for the
+current source tag supersedes a failed verification: it replaces the entries,
+and the record clears on the next verifying-clean run. Only a later run whose
+verification finds zero mismatches clears the record and stamps `CACHE_TAG`
+again; `TESCONV_NAVMESH_VERIFY=0` changes neither. The record never ships:
+`archive` writes only the `*.pkl` entries, the manifest and the stamp.
+
+**A rebuild error is a verification failure, never a pass.** When a sampled
+cell's rebuild raises or finds nothing to build, that cell compared nothing:
+it keeps its served build and is marked `verify_error`.
+`report_verification` counts those cells apart from geometry mismatches,
+prints `N cells failed to rebuild`, and writes them in their own section of
+the `VERIFY_FAILED` record. While any such cell exists the cache stays
+uncertified. Only a run with checked cells, zero mismatches and zero rebuild
+errors clears the record and stamps `CACHE_TAG`.
 
 **Re-keying must never build geometry.** `_geom_hash` is a pure function of a
 cell's INPUTS -- pathgrid graph, REFRs, doors, LAND, per-mesh collision digests
@@ -2831,6 +2860,34 @@ does.
 `initargs` are copied into every process, so a worker-side budget would verify
 N cells *per worker* — on a 29-worker run that is ~1,160 rebuilds, turning a
 bounded check into most of a regeneration.
+
+
+## Reproducibility measurements (2026-11-30)
+<a id="reproducibility-measurements-2026-11-30"></a>
+
+Measured findings from two consecutive imports, bearing on
+[verifying a cache against fresh geometry](#verifying-a-cache-against-fresh-geometry):
+
+- Two consecutive imports from identical geometry sources produce, per cell, two
+  stable byte-variants: triangle-order permutations with bit-identical
+  coordinates, some small count deltas, and no float noise. Both variants are
+  already stored in cache entries (top and `more`), and import runs flip between
+  them as one per-run mode.
+- The cache is self-consistent: the same unchanged cache verified 40/40 in one
+  run and 6/40 in two others, so verification mismatches can be prover artifacts
+  of the isolated rebuild method. Stored lattice state is ruled out: injecting it
+  changes nothing.
+- Publishing a cache is HELD until the flip is understood or the verifier is
+  flip-proof. Un-hold criteria: one import whose verification sample reproduces
+  cleanly twice, plus the two-run navmesh byte-diff check (0 changed NAVM across
+  two imports).
+- The 17 stable non-hit cells per import are believed to be cells that build no
+  navmesh (unenumerated).
+
+Six cells are flagged by FormID: 0101036B, 0103483E, 010A0414, 01047AEF, 0105C626,
+0100808B. Door-link consequence: `navm.cpp` tie-breaks door picks on
+(distance, area) with the first-in-list triangle winning ties, so a triangle
+permutation moves XNDP bindings.
 
 
 ## `convert_PGRD` arguments worth explaining

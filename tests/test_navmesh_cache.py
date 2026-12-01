@@ -298,6 +298,47 @@ def test_stamp_written_only_by_a_real_build(tmp_path):
     assert open(stamp).read().strip() == geom[1]
 
 
+def test_run_publish_refuses_an_uncertified_cache(tmp_path, monkeypatch, capsys):
+    """--run must ship no cache that no verifying run vouches for.
+
+    The refusal names the plugin and the reason and exits 1, so a wrapper
+    script cannot publish one silently.  A certified cache still publishes.
+    """
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    monkeypatch.setattr(nc, 'source_tag', lambda _p: 'TAG')
+    monkeypatch.setattr(nc, 'publish',
+                        lambda *a, **k: pytest.fail('must not publish'))
+    cdir = tmp_path / 'export' / 'Oblivion.esm' / nc.CACHE_DIRNAME
+    cdir.mkdir(parents=True)
+    (cdir / 'CACHE_TAG').write_text('TAG')
+    (cdir / navm_verify.VERIFY_FAILED_NAME).write_text(
+        'cells that did not reproduce: 1\n')
+
+    assert hook.run_publish(tag='0.57') == 1
+    out = capsys.readouterr().out
+    assert 'REFUSING to publish Oblivion.esm' in out
+    assert navm_verify.VERIFY_FAILED_NAME in out
+
+    (cdir / navm_verify.VERIFY_FAILED_NAME).unlink()
+    (cdir / 'CACHE_TAG').unlink()
+    assert hook.run_publish(tag='0.57') == 1
+    assert 'CACHE_TAG is missing' in capsys.readouterr().out
+
+    (cdir / 'CACHE_TAG').write_text('STALE')
+    assert hook.run_publish(tag='0.57') == 1
+    assert 'does not match' in capsys.readouterr().out
+
+    monkeypatch.setattr(nc, 'source_tag', lambda _p: None)
+    (cdir / 'CACHE_TAG').write_text('TAG')
+    assert hook.run_publish(tag='0.57') == 1
+    assert 'cannot be computed' in capsys.readouterr().out
+
+    monkeypatch.setattr(nc, 'source_tag', lambda _p: 'TAG')
+    monkeypatch.setattr(nc, 'publish',
+                        lambda plugins, tag, out_dir, dry_run=False: 0)
+    assert hook.run_publish(tag='0.57') == 0
+
+
 def test_tag_ignores_line_endings(tmp_path, monkeypatch):
     """CRLF and LF copies of one source tree must tag identically.
 
@@ -425,6 +466,7 @@ def test_archive_excludes_collision_and_big_indexes(tmp_path, monkeypatch):
     monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
     exp = tmp_path / 'export' / 'Test.esm'
     (exp / 'navmesh_geom_cache').mkdir(parents=True)
+    (exp / 'navmesh_geom_cache' / 'CACHE_TAG').write_text('tag123')
     (exp / 'collision_cache.bin').write_bytes(b'SECRET-COLLISION')
     (exp / 'navmesh_index.pkl').write_bytes(b'huge')
     for i in range(3):
@@ -460,10 +502,46 @@ def test_archive_refuses_corrupt_cache(tmp_path, monkeypatch):
     monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
     cdir = tmp_path / 'export' / 'Test.esm' / 'navmesh_geom_cache'
     cdir.mkdir(parents=True)
+    (cdir / 'CACHE_TAG').write_text('tag')
     (cdir / 'bad.pkl').write_bytes(b'not a pickle')
     monkeypatch.setattr(nc, 'source_tag', lambda p: 'tag')
     monkeypatch.setattr(nc, 'collision_hash', lambda p: 'col')
     assert nc.archive('Test.esm', str(tmp_path / 'out'), '0.56', quiet=True) is None
+
+
+def test_archive_refuses_an_uncertified_cache(tmp_path, monkeypatch, capsys):
+    """Archive refuses exactly what --run must not ship: one certification rule.
+
+    A VERIFY_FAILED record or a missing/stale CACHE_TAG means no verifying run
+    vouches for the entries, and the refusal names the plugin and the reason.
+    """
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    cdir = tmp_path / 'export' / 'Test.esm' / nc.CACHE_DIRNAME
+    cdir.mkdir(parents=True)
+    with open(cdir / '00000001_00000002.pkl', 'wb') as fh:
+        pickle.dump({'hash': 'h', 'verts': np.zeros((3, 3), np.float32),
+                     'tris': np.zeros((1, 3), np.int32), 'ledges': []}, fh)
+    monkeypatch.setattr(nc, 'source_tag', lambda p: 'TAG')
+    monkeypatch.setattr(nc, 'collision_hash', lambda p: 'COL')
+    out_dir = str(tmp_path / 'out')
+
+    (cdir / navm_verify.VERIFY_FAILED_NAME).write_text(
+        'cells that did not reproduce: 1\n00000100 00000200\n')
+    assert nc.archive('Test.esm', out_dir, '0.56', quiet=True) is None
+
+    (cdir / navm_verify.VERIFY_FAILED_NAME).unlink()
+    assert nc.archive('Test.esm', out_dir, '0.56', quiet=True) is None
+
+    (cdir / 'CACHE_TAG').write_text('STALE')
+    assert nc.archive('Test.esm', out_dir, '0.56', quiet=True) is None
+
+    (cdir / 'CACHE_TAG').write_text('TAG')
+    assert nc.archive('Test.esm', out_dir, '0.56', quiet=True) is not None
+    out = capsys.readouterr().out
+    assert out.count('Test.esm: REFUSING to archive') == 3
+    assert navm_verify.VERIFY_FAILED_NAME in out
+    assert 'CACHE_TAG is missing' in out
+    assert 'does not match' in out
 
 
 def test_install_refuses_mismatched_manifest(tmp_path, monkeypatch):
@@ -1122,6 +1200,129 @@ def test_auto_install_announces_an_already_current_cache(
     assert 'up to date' in capsys.readouterr().out.lower()
 
 
+def test_auto_install_leaves_a_failed_verification_untouched(
+        tmp_path, monkeypatch, capsys):
+    """A VERIFY_FAILED cache keeps its mark when no candidate matches these sources.
+
+    Refused candidates come from other navmesh code; installing them would
+    replace the very entries the record describes with entries no run
+    verified.  The mark survives until a verifying-clean run.
+    """
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    monkeypatch.setattr(nc, 'source_tag', lambda _p: 'TAG')
+    cdir = tmp_path / 'export' / 'Test.esm' / nc.CACHE_DIRNAME
+    cdir.mkdir(parents=True)
+    (cdir / navm_verify.VERIFY_FAILED_NAME).write_text(
+        'cells that did not reproduce: 1\n00000100 00000200\n')
+    (cdir / '00000001_00000002.pkl').write_bytes(b'x')
+    ddir = tmp_path / nc.DROPIN_DIRNAME
+    ddir.mkdir()
+    with zipfile.ZipFile(ddir / nc.asset_name('Test.esm'), 'w') as zf:
+        zf.writestr(nc.MANIFEST_NAME, json.dumps(
+            {'plugin': 'Test.esm', 'starting_tag': '0.56',
+             'source_tag': 'OTHER_TAG', 'collision_hash': 'C'}))
+        zf.writestr('00000001_00000002.pkl', b'other-code')
+    monkeypatch.setattr(nc, 'install',
+                        lambda *a, **k: pytest.fail('must not install'))
+    monkeypatch.setattr(nc, '_api_releases', lambda: [{
+        'tag_name': 'navmesh-cache-0.586+', 'created_at': '2026-11-01',
+        'body': '<!-- navmesh-source-tag: OTHER_TAG -->',
+        'assets': [{'name': nc.asset_name('Test.esm'), 'size': 1 << 20,
+                    'browser_download_url': 'https://example/x.zip'}]}])
+    monkeypatch.setattr(nc, '_download',
+                        lambda *a, **k: pytest.fail('must not download'))
+
+    assert nc.auto_install('Test.esm', quiet=False) is False
+    assert (cdir / navm_verify.VERIFY_FAILED_NAME).read_text().startswith('cells')
+    assert (cdir / '00000001_00000002.pkl').read_bytes() == b'x'
+    assert not (cdir / 'CACHE_TAG').exists()
+    out = capsys.readouterr().out
+    assert navm_verify.VERIFY_FAILED_NAME in out
+    assert len([ln for ln in out.splitlines() if ln.strip()]) == 1
+
+    monkeypatch.setattr(nc, '_api_releases',
+                        lambda: pytest.fail('must not list releases'))
+    assert nc.auto_install('Test.esm', quiet=False,
+                           allow_download=False) is False
+
+
+def test_auto_install_supersedes_the_mark_with_a_current_tag_dropin(
+        tmp_path, monkeypatch):
+    """A drop-in built by the current sources installs over the mark; the mark stays.
+
+    Only a verifying-clean run clears VERIFY_FAILED, never install.
+    """
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    monkeypatch.setattr(nc, 'source_tag', lambda _p: 'TAG')
+    cdir = tmp_path / 'export' / 'Test.esm' / nc.CACHE_DIRNAME
+    cdir.mkdir(parents=True)
+    (cdir / navm_verify.VERIFY_FAILED_NAME).write_text(
+        'cells that did not reproduce: 1\n00000100 00000200\n')
+    (cdir / '00000001_00000002.pkl').write_bytes(b'x')
+    ddir = tmp_path / nc.DROPIN_DIRNAME
+    ddir.mkdir()
+    with zipfile.ZipFile(ddir / nc.asset_name('Test.esm'), 'w') as zf:
+        zf.writestr(nc.MANIFEST_NAME, json.dumps(
+            {'plugin': 'Test.esm', 'starting_tag': '0.56',
+             'source_tag': 'TAG', 'collision_hash': 'C'}))
+        zf.writestr('00000001_00000002.pkl',
+                    pickle.dumps({'hash': 'fresh', 'verts': [],
+                                  'tris': [], 'ledges': []}))
+
+    assert nc.auto_install('Test.esm', quiet=True) is True
+    with open(cdir / '00000001_00000002.pkl', 'rb') as fh:
+        assert pickle.load(fh)['hash'] == 'fresh'
+    assert (cdir / navm_verify.VERIFY_FAILED_NAME).exists()
+    assert (cdir / 'CACHE_TAG').read_text() == 'TAG'
+
+
+def test_auto_install_supersedes_the_mark_with_the_current_tag_release(
+        tmp_path, monkeypatch):
+    """The hosted asset built by these sources wins over a newer one that is not.
+
+    A newer cache release from other navmesh code must not shadow it, or a
+    stale machine never heals from the republished cache.
+    """
+    monkeypatch.setattr(nc, 'data_root', lambda: str(tmp_path))
+    monkeypatch.setattr(nc, 'source_tag', lambda _p: 'TAG')
+    cdir = tmp_path / 'export' / 'Test.esm' / nc.CACHE_DIRNAME
+    cdir.mkdir(parents=True)
+    (cdir / navm_verify.VERIFY_FAILED_NAME).write_text(
+        'cells that did not reproduce: 1\n00000100 00000200\n')
+    (cdir / '00000001_00000002.pkl').write_bytes(b'x')
+    monkeypatch.setattr(nc, '_api_releases', lambda: [
+        {'tag_name': 'navmesh-cache-0.59+', 'created_at': '2026-11-30',
+         'body': '<!-- navmesh-source-tag: OTHER_TAG -->',
+         'assets': [{'name': nc.asset_name('Test.esm'), 'size': 1 << 20,
+                     'browser_download_url': 'https://example/other.zip'}]},
+        {'tag_name': 'navmesh-cache-0.586+', 'created_at': '2026-11-01',
+         'body': '<!-- navmesh-source-tag: TAG -->',
+         'assets': [{'name': nc.asset_name('Test.esm'), 'size': 1 << 20,
+                     'browser_download_url': 'https://example/good.zip'}]}])
+    seen = {}
+
+    def _download(url, dest, **_k):
+        """Record the chosen URL and leave a real current-tag archive at *dest*."""
+        seen['url'] = url
+        with zipfile.ZipFile(dest, 'w') as zf:
+            zf.writestr(nc.MANIFEST_NAME, json.dumps(
+                {'plugin': 'Test.esm', 'starting_tag': '0.586',
+                 'source_tag': 'TAG', 'collision_hash': 'C'}))
+            zf.writestr('00000001_00000002.pkl',
+                        pickle.dumps({'hash': 'fresh', 'verts': [],
+                                      'tris': [], 'ledges': []}))
+        return True
+
+    monkeypatch.setattr(nc, '_download', _download)
+
+    assert nc.auto_install('Test.esm', quiet=True) is True
+    assert seen['url'] == 'https://example/good.zip'
+    with open(cdir / '00000001_00000002.pkl', 'rb') as fh:
+        assert pickle.load(fh)['hash'] == 'fresh'
+    assert (cdir / navm_verify.VERIFY_FAILED_NAME).exists()
+    assert (cdir / 'CACHE_TAG').read_text() == 'TAG'
+
+
 def _fake_export(tmp_path, *plugins):
     for name in plugins:
         (tmp_path / 'export' / name / nc.CACHE_DIRNAME).mkdir(parents=True)
@@ -1666,6 +1867,120 @@ def test_worker_context_is_initialized_before_any_rebuild(monkeypatch):
 
     navm_pool.precompute_navmeshes({}, _StubWriter(), {}, set())
     assert calls == ['init', 'prepare']
+
+
+def _pool_verify_run(monkeypatch, cdir, results):
+    """Drive precompute_navmeshes to its report/stamp step, `results` as the run's cache."""
+    monkeypatch.setattr(navm_pool, 'precompute_fallout_navmeshes',
+                        lambda *a, **k: None)
+    monkeypatch.setattr(navm_pool, 'gather_navm_jobs',
+                        lambda *a, **k: [_job('interior', 0)])
+    monkeypatch.setattr(navm_pool, 'navmesh_geom_cache',
+                        lambda *a: (str(cdir), 'tag123'))
+    monkeypatch.setattr(navm_pool, 'navm_worker_count', lambda n: 1)
+    monkeypatch.setattr(navm_verify, 'init_context', lambda *a, **k: None)
+    monkeypatch.setattr(navm_verify, 'prepare', lambda *a, **k: None)
+    monkeypatch.setattr(navm_pool, '_run_jobs', lambda *a: results)
+    monkeypatch.setattr(navm_pool, 'get_formid_index_offset', lambda: 0)
+    monkeypatch.setattr(navm_pool, 'get_injected_formids', lambda: {})
+    navm_pool.precompute_navmeshes({}, _StubWriter(), {}, set())
+
+
+def test_a_failed_verification_stays_marked_after_the_import(tmp_path, monkeypatch):
+    """Cache mismatch -> CACHE_TAG stays off and VERIFY_FAILED names every cell.
+
+    The stamp used to return seconds later (the call site re-stamped
+    unconditionally), erasing the only on-disk mark of the failure, so
+    --check saw a current cache and --run could publish the bad entries.
+    """
+    cdir = tmp_path / 'navmesh_geom_cache'
+    cdir.mkdir()
+    (cdir / 'CACHE_TAG').write_text('tag123')
+    results = {(0x100, 0x200): (b'navm', {'verified': True,
+                                          'verify_mismatch': True}),
+               (0x101, 0x201): (b'navm', {'verified': True,
+                                          'verify_mismatch': True})}
+    _pool_verify_run(monkeypatch, cdir, results)
+
+    assert not (cdir / 'CACHE_TAG').exists()
+    assert (cdir / navm_verify.VERIFY_FAILED_NAME).read_text().splitlines() == [
+        'cells that did not reproduce: 2', '00000100 00000200',
+        '00000101 00000201']
+
+
+def test_a_clean_verification_clears_the_record_and_stamps(tmp_path, monkeypatch):
+    """Verification that reproduces removes the mark and certifies the cache."""
+    cdir = tmp_path / 'navmesh_geom_cache'
+    cdir.mkdir()
+    (cdir / navm_verify.VERIFY_FAILED_NAME).write_text('stale mark\n')
+    _pool_verify_run(monkeypatch, cdir,
+                     {(0x100, 0x200): (b'navm', {'verified': True})})
+
+    assert not (cdir / navm_verify.VERIFY_FAILED_NAME).exists()
+    assert (cdir / 'CACHE_TAG').read_text() == 'tag123'
+
+
+def test_verification_disabled_keeps_the_record_and_stamps(tmp_path, monkeypatch):
+    """TESCONV_NAVMESH_VERIFY=0 stamps and touches the record in neither direction."""
+    cdir = tmp_path / 'navmesh_geom_cache'
+    cdir.mkdir()
+    (cdir / navm_verify.VERIFY_FAILED_NAME).write_text('stale mark\n')
+    _pool_verify_run(monkeypatch, cdir,
+                     {(0x100, 0x200): (b'navm', {'geom_cached': True})})
+
+    assert (cdir / navm_verify.VERIFY_FAILED_NAME).read_text() == 'stale mark\n'
+    assert (cdir / 'CACHE_TAG').read_text() == 'tag123'
+
+
+def test_a_failed_rebuild_is_a_failure_not_an_identical_cell(tmp_path, monkeypatch):
+    """A verify rebuild that errors or returns nothing keeps the served build and verifies nothing.
+
+    The rebuild's failure used to vanish: the served result came back marked
+    verified, so a cache certified itself on a comparison that never ran.
+    See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geometry
+    """
+    cdir = tmp_path / 'navmesh_geom_cache'
+    cdir.mkdir()
+    for failed in (ValueError('boom'), (None, None), (b'X', {'error': 'boom'})):
+        worker, _seen = _failing_convert(
+            monkeypatch, cdir,
+            [(b'NAVM', {'geom_cached': True, 'geometry': _GEOM_A}), failed])
+        _key, (navm, meta) = worker.run_job({'key': (1, 2), 'verify': True})
+        assert navm == b'NAVM' and meta.get('verify_error')
+        assert not meta.get('verified') and not meta.get('verify_mismatch')
+
+
+def test_a_failed_rebuild_keeps_the_cache_uncertified(tmp_path, monkeypatch):
+    """A rebuild error blocks certification and is named apart from mismatches.
+
+    VERIFY_FAILED gains a 'cells that failed to rebuild' section, so the two
+    failure kinds stay distinguishable.
+    """
+    cdir = tmp_path / 'navmesh_geom_cache'
+    cdir.mkdir()
+    (cdir / 'CACHE_TAG').write_text('tag123')
+    results = {(0x100, 0x200): (b'navm', {'verified': True,
+                                          'verify_mismatch': True}),
+               (0x101, 0x201): (b'navm', {'verify_error': True})}
+    _pool_verify_run(monkeypatch, cdir, results)
+
+    assert not (cdir / 'CACHE_TAG').exists()
+    assert (cdir / navm_verify.VERIFY_FAILED_NAME).read_text().splitlines() == [
+        'cells that did not reproduce: 1', '00000100 00000200',
+        'cells that failed to rebuild: 1', '00000101 00000201']
+
+
+def test_rebuild_errors_alone_still_block_certification(tmp_path, monkeypatch):
+    """No cell compared is not a pass: CACHE_TAG stays off while a rebuild failed."""
+    cdir = tmp_path / 'navmesh_geom_cache'
+    cdir.mkdir()
+    (cdir / 'CACHE_TAG').write_text('tag123')
+    _pool_verify_run(monkeypatch, cdir,
+                     {(0x101, 0x201): (b'navm', {'verify_error': True})})
+
+    assert not (cdir / 'CACHE_TAG').exists()
+    assert (cdir / navm_verify.VERIFY_FAILED_NAME).read_text().splitlines() == [
+        'cells that failed to rebuild: 1', '00000101 00000201']
 
 
 def test_a_seeded_cell_template_gets_its_door_landings(monkeypatch):

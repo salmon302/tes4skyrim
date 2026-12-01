@@ -14,9 +14,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from tes5_import.base import text_reader
 from tes5_import.packages import escort_when_near as ewn
 from tes5_import.packages.converter import PackContext, convert_PACK
-from tes5_import.packages.templates import ESCORT
+from tes5_import.packages.templates import ESCORT, TRAVEL
 
 
 def _subs(record: bytes):
@@ -68,3 +69,82 @@ def test_escort_points_at_the_installed_root():
 def test_no_installed_root_falls_back_to_vanilla_escort():
     ewn.set_escort_template_fid(0)
     assert ewn.escort_template() is ESCORT
+
+
+#: The quest FormID the fake plan owns this pack under.
+_QUEST = 0x01035713
+
+
+def _plan(aliases):
+    """A minimal PackagePlan stand-in: this pack's quest and its ref aliases."""
+    class Plan:
+        owner_quest = {0x01000E9D: _QUEST}
+        starts_disabled = set()
+
+        def alias_of(self, quest, ref):
+            return aliases.get((quest, ref))
+
+        def greet_quest(self, *args):
+            return None
+    return Plan()
+
+
+def _converted_subs(rec, ctx):
+    """convert_PACK output at load-order offset 1 with the installed escort root.
+
+    The offset is what production runs under: every id then lands in the
+    our-space FormIDs PackagePlan keys its alias table on, rather than the
+    raw low-24 ids.
+    """
+    ewn.set_escort_template_fid(0x01000800)
+    offset = text_reader.get_formid_index_offset()
+    text_reader.set_formid_index_offset(1)
+    try:
+        return _subs(convert_PACK(rec, ctx))
+    finally:
+        ewn.set_escort_template_fid(0)
+        text_reader.set_formid_index_offset(offset)
+
+
+def _target_payload(rec, ctx):
+    """The converted Target payload (type, value, count)."""
+    pt = next(p for s, p in _converted_subs(rec, ctx) if s == b'PTDA')
+    return struct.unpack('<iIi', pt)
+
+
+def test_carried_object_escort_becomes_travel_to_the_destination():
+    """PTDT.Type=1 non-actor base with no placement: Travel to the PLDT destination.
+
+    The carrier walks to the destination alone; arrival ends the package and
+    fires its OnPackageEnd script. The escortee may never be the runner itself
+    (its own alias or PTDA type 6 Self): Skyrim's Escort with escortee == owner
+    reads distance 0, below Escort's Follower Min Distance, and parks.
+    """
+    rec = dict(_escort_rec(), **{'PTDT.Type': '1', 'PTDT.Target': '0002229B',
+                                 'PLDT.Type': '0', 'PLDT.Location': '00036639',
+                                 'PLDT.Radius': '0'})
+    subs = _converted_subs(rec, PackContext(base_sig={0x2229B: 'INGR'}))
+    pkcu = next(p for s, p in subs if s == b'PKCU')
+    assert struct.unpack('<III', pkcu)[1] == TRAVEL.formid
+    pldt = next(p for s, p in subs if s == b'PLDT')
+    assert struct.unpack('<iIi', pldt) == (0, 0x01036639, 0), \
+        "the record's PLDT destination, remapped into our id space"
+    assert not [p for s, p in subs if s == b'PTDA'], 'no escortee at all'
+
+
+def test_object_escort_collapses_a_sole_placed_reference_to_its_alias():
+    """One placement of the object base IS the escortee, routed like a specific reference."""
+    rec = dict(_escort_rec(), **{'PTDT.Type': '1', 'PTDT.Target': '0002229B'})
+    ctx = PackContext(plan=_plan({(_QUEST, 0x0102229B): 7}),
+                      base_placements={0x2229B: [(0x0102229B, 0x0004CE5C)]})
+    subs = _converted_subs(rec, ctx)
+    pkcu = next(p for s, p in subs if s == b'PKCU')
+    assert struct.unpack('<III', pkcu)[1] == 0x01000800, 'still an escort'
+    pt = next(p for s, p in subs if s == b'PTDA')
+    assert struct.unpack('<iIi', pt) == (4, 7, 0)
+
+
+def test_a_specific_reference_escort_target_is_unchanged():
+    """Type-0 targets (player, NPC refs) keep routing exactly as before."""
+    ctx = PackContext(plan=_plan({(_QUEST, 0x00000014): 0}))
+    assert _target_payload(_escort_rec(), ctx) == (4, 0, 0)

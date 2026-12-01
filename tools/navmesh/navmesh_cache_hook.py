@@ -308,11 +308,24 @@ def check(verbose: bool = True) -> tuple[bool, list[str], list[str]]:
 
 
 def run_publish(tag: str | None = None, dry_run: bool = False) -> int:
-    tag = tag or next_tag()
+    """Publish every certified cache as a release asset.  1 when any is uncertified.
+
+    One uncertified cache (nc.uncertified_reason) stops the whole publish:
+    releasing the rest would hide which cache is missing and why, and every
+    downloader of the absent one just sees "no published cache covers this
+    build".  The refusal names the plugin and the reason.
+    See: docs/commentary/tes5_import_navmesh.md#verifying-a-cache-against-fresh-geometry
+    """
     plugins = nc.discover_plugins()
     if not plugins:
         print('navmesh-cache: no caches to publish.')
         return 0
+    for plugin in plugins:
+        why = nc.uncertified_reason(plugin)
+        if why:
+            print('navmesh-cache: REFUSING to publish %s -- %s.' % (plugin, why))
+            return 1
+    tag = tag or next_tag()
     print('navmesh-cache: publishing %s for tag %s' % (', '.join(plugins), tag))
     return nc.publish(plugins, tag, os.path.join(nc.repo_root(), 'temp'),
                       dry_run=dry_run)

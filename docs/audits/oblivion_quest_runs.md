@@ -559,6 +559,33 @@ waiting for an NPC, SetDisposition for persuasion, generic fixes only, no docs/t
 | line gaps, cause (11-20) | chargen_emperor_in_cell at `pace 1`, traced TES4_CharGenQuest / TES4Polyfill on the instance only | before 5.0 s silence, after 0.03 s, 3/3 | 🟢 USER'S "timer runs twice": the poll pass at stage 16 skipped while its fragment settled and re-armed only the 5 s insurance update; the Emperor's 3.06 s line played during that sleep, then `convTimer` ran its whole 3.06 s again (first pass dt clamped to 0.1). FIX (script_convert/assemble.py `_pass_guard`): a wait skip (settling stage, held writes) re-arms the poll's own interval (script_convert.md#a-stage-fragment-runs-before-its-poll). test_a_pass_skipped_for_the_fragment_rearms_at_the_poll_interval. Oblivion scripts 16900/16900; Nehrim + FalloutNV scripts rebuilt after |
 | line cut (11-20) | chargen_emperor_in_cell WITHOUT `--fast` (iFPSClamp 0, vsync) x5 each side | cut 2/5 before, 0/5 after | 🟢 USER: the Emperor's "You ... I've seen you ..." (3.07 s) cut a split second early by his greeting. CAUSE: a pass charges the seconds since the previous pass, so the timer the stage-16 fragment set between passes lost time from before it was set (trace: 0.224 s charged 0.07 s after the set). FIX (script_convert/assemble.py `_settle_pair`): TES4StageRan restarts the poll's TES4_LastTick when the poll counts real seconds (37 of 199 Oblivion quest scripts with stage fragments). Greeting start after the line: before 2.72 / 3.31 / 2.83 / 3.14 / 3.30 s, after 3.59-3.94 s. 🛑 HARNESS FINDING: under `--fast` even `pace 1` is not real timing (the governor's frame step drags GetCurrentRealTime against the wall clock, up to 5 s in one run): the same case read 2.67-3.59 s with or without the fix (headless_testing.md#quiet). test_a_finished_fragment_restarts_the_polls_seconds. Scripts: Oblivion 16900/16900, Nehrim + Translation + FalloutNV rebuilt |
 | walkf (11-21) | walk_marker_f x1 from the 11-16 birthsign checkpoint, then NEW GAME --to walk_marker_f x4 (pin-fix import) | 0; 14, 5, 14, **16 of 16** | the checkpoint "never said 'stick close'" was NOT a regression: row 505's load gap. New game 1 and 3: ambush_b_birthsign "Goodbye is locked by a pending choice" = CASE, since af21975f's exit hold: "What about me?"'s answer offers "Can you see my fate?" / "Aren't you afraid to die?", whose answers offer each other and "Where are we going?" (needs fate and die = 1), the first line without choices -- Oblivion hides Goodbye until then too (source INFOs 00032476, 0003247F, 00032481, 00032482). The case asks all three. New game 2: 🛑 OPEN, intermittent (1 of 4): the Emperor's stage-16 line "You ... I've seen you" never heard; "Let me see your face..." logged at ticks 282 and 283 = the line began and the stage-17 greeting cut in the next tick. Reading, NOT measured: SayLine (TES4Polyfill, unchanged for 10+ days) gave up after SAY_ACCEPT_WAIT 0.4 s, returned 0, convTimer 0 -> 17 at the next pass. New game 4: all 16 PASS, Baurus's torch greeting heard (end of birthsign), checkpoints refreshed |
+| fg_1 (11-30) | --from fgc02_contract | 0 | no save mwtest_fg_rats_quill_thanks in the sandbox -- the 11-30 FG session's last rats cases ran without --checkpoints |
+| fg_2 | --from fg_rats_watch_drop --to fg_rats_quill_thanks | 4 of 4 | watch_drop, confront, spare, quill_thanks PASS; the missing checkpoints refreshed (stage 110) |
+| fg_3 | --from fgc02_contract | 0 | fgc02_contract: "topic 'Norbert Lelles' not listed; listed: Rumors; Advancement; Anvil; Contract" -- Azzan's Advancement line never spoken (click lost at the greeting tick), rank stayed 0, the rank-gateless contract line 00036640 answered instead of 00035729 |
+| fg_4 (keep + probes) | same, old case, --keep | 0 | promotion DID speak (tick 224), but the Contract click ran before its End result's SetFactionRank -> 00036640 again. Live: sqv FGConversations = running, FGFacRep = 2, TES4Unlock_advancementFG = 1, TES4Unlock_Contract = 1; GetFactionRank prints nothing on the console |
+| fg_5 | --from fgc02_contract (wait / hear / until IsTalking) | **4 of 4** | FGC02Protect COMPLETE: contract (10), breakins (20), night_watch (all three thieves inside the store on the first judge after `set gamehour to 23`, 3 kills -> 30), report (100) |
+| fg_6 | --from fgc06_contract | **5 of 5** | FGC06Courier COMPLETE first run: Burz contract (10), Rienna bow (20), Give sword to Elidor + Give hammer to Brag (gaveweapon 2 -> 30), ten hex kills (goblinsdead 10 -> 40), Burz no-casualties report (100). Note: checkpoint `mwtest_fgc06_clear -- NOT SAVED` (a conversation was open; the chain continued in-session; only a resume FROM fgc06_clear would miss it) |
+| fg_7 (probe check) | zz_probe_test from mwtest_fgc06_report, --keep | 0 (by design) | probe-path VERIFIED: snapshot printed the quest block (`FGC02Protect: stage 100.00; crimetime=1 thievesdead=3`), the `probe`-only ref (Azzan 05035743) and the step-token ref (Quill-Weave 0500BC69) at the first failure; temp/fg_quest/probe_path_fail.txt. After-shot of the completed state: temp/fg_quest/quests_complete_after.png. Instance 1 checked in |
+| fg_8 (11-30) | zz_escort_spot from fgc06_report, --keep | 1 of 3 by judge | item-drop escort spot checks (Phase A); zz_mirisa_delivery PASSED its distance judge but live probes prove it a wander false positive (see the escort spot-check entry); zz_salmo / zz_oghash failed their GetInCell exit judges |
+| fg_9 | fgd01_promote | 9 of 10 | FGD01 all 6 + fgd02_assign, laylow, confront PASS. Stop fgd02_margarte_jobs: my Ectoplasm id wrong (`Item '0501E8F8' not found`) -> 0001EBFE (decimal 125950) |
+| fg_10 | fgd02_margarte_jobs | 3 of 3 | fgd02_margarte_jobs (70, 75), tell_vantus (80), report (100) PASS: FGD02 complete |
+| fg_11 | fgd02_report (new expect) | 1 of 1 | `expect GetQuestRunning FGC03Thieves == 1 -> 1 1`: the StartQuest in FGD02's stage-100 result runs. Checkpoint NOT SAVED (Modryn's trespass barks at the boundary); run 10's mwtest_fgd02_report stands |
+| fg_12 | fgc06_clear (checkpoint refresh) | 1 of 1 | Phase C: case now ends on `until 900 GetGlobalValue TES4DialogueOpen == 0`; mwtest_fgc06_clear.ess SAVED 17:31 |
+| fg_13 (12-01) | --from fgc03_promote_contract | 1 of 2 | fgc03_promote_contract PASS: Advancement -> Swordsman (rank 2, FGFacRep 10), then Contract adds Thieves, then Thieves -> 10, all one conversation. Stop fgc03_lead: Pinarus answered the disposition refusal line 00002E5F ("I don't think I know you well enough"), his converted disposition is 47 < 60 |
+| fg_14 | --from fgc03_lead | 4 of 5 | fgc03_lead (Mirabelle Monet, disposition 67), fgc03_newheim, fgc03_clear (8 kills incl CingaerREF), fgc03_report PASS: FGC03Thieves COMPLETE (100). Stop fgc07_contract: Burz answered FGC06's report line 00028889 (valid at FGC06 stage 40..99) instead of the FGC07 contract line 00009218 (needs GetStage FGC06 >= 100) |
+| fg_15 | --from fgc07_contract (retry 1) | 0 | same stop; the stale report line re-set FGC06 to 100 in-session, but a failed case checkpoints nothing |
+| fg_16 | --from fgc07_contract (retry 2) | 0 | same stop: every attempt reloads mwtest_fgc03_report.ess, which holds FGC06Courier stage 40 / Running / goblinsdead 0 / gaveweapon 0 -- the save-state anomaly measured in the FGC07 entry |
+| evp (Phase 0) | Oghash gra-Magul evp/resetai probes, fgd02_report save, timescale 20 (temp/evp_probe/probe_1..3.out) | -- | resetai YES: sent at 14.01 with the default 050294AE current, the meeting pack 0500924C was current at the first sample the same game minute (no-command control still default 14.01..14.05). evp NO immediate pick: sent at 14.01 with the default current, default still current 14.01/14.02/14.03, meeting pack only at 14.04 (no-command control picked at 14.05..14.06, so the late pick cannot be credited to evp). Set-jump not run (only required if both fail). Exterior: a natural re-eval picked the pack ~4-6 game min into the window (2 runs), which the interior runs L6 / Run D never showed -- interior-vs-exterior divergence OPEN |
+| fix_1..fix_4 (12-01, THE SETSTAGE FIX: done-stage refusal in TES4SetStage + TES4Polyfill; scripts Oblivion 16900/16900, FalloutNV 18417/18417, Nehrim impossible: no source install on this machine) | chain_dirty x4 from mwtest_fg_rats_quill_thanks | 6/6 x3, 4/6 x1 | runs 1/2/4 end `Stopped @100, goblinsdead 10, gaveweapon 2` at every probe and in mwtest_probe_after_dirty.ess (before the fix: 2 of 4 corrupted at Running @40 / 0/0). Run 3 took the AUTHORED casualties path: Rienna died to goblins (health -5.35 live), INFO 00027F85 (GetDeadCount(Rienna\|Elidor\|Brag) > 0) answered, stage 110 stops the quest, vars 10/2 intact -- judge wants 100, not corruption |
+| fix_5 | report_probe from mwtest_fgc06_clear | 2/2 | quiet tail clean; both checkpoint saves dump gaveweapon 2 / goblinsdead 10 |
+| fix_6 | 0200 from mwtest_fgc02_report | 3/5 | fgc06_contract, rienna, weapons PASS; fgc06_clear FAILS on a stuck stage-40 force-greet conversation (DialogueMenu held, TES4DialogueOpen 1 for 900 ticks) |
+| fix_7, fix_8 | fgc06_clear reruns x2 | 0/2 | same stuck conversation (speaker Elidor, then Brag; pool arm StartConversation Player Greeting, topic 000000C8) |
+| ab_1, ab_2 | fgc06_clear A/B with PRE-FIX pex loose (TES4_FGC06Script.pex, then + TES4Polyfill.pex) | 0/2 | SAME failure both ways -> the done-stage refusal is exonerated for it; pre-existing in this era (fg_12 passed this tail once on 11-30). Overrides removed after |
+| fix_9 | 0300 from mwtest_fgc06_report_probe (fresh post-report save) | 12/12 | FGD01 + FGD02 complete, `GetQuestRunning FGC03Thieves == 1` asserted |
+| fix_10 | 0400 from mwtest_fgd02_report | 5/5 | FGC03Thieves complete, rank 3; regenerated mwtest_fgc03_report.ess dumps FGC06 10/2 where the backed-up broken copy (temp/fgc06_state/save_backup/broken_lineage/) dumps 0/0 |
+| fix_11 | 0500 `--to fgc07_contract` from mwtest_fgc03_report | 1/1 | THE GATE: Burz answers 00009218 ("I've got another contract for you, meat") -> FGC07Heirloom 10 (pre-fix: 0 of 3, fg_14/15/16) |
+| fix_12 | resurrection probe from mwtest_fgc03_report (fg_15's shape) | 1/1 | re-ask "Contract" on the completed FGC06: Burz answers 00009218 again, FGC06Courier stays `Stopped @100, goblinsdead 10, gaveweapon 2` at both post-ask probes (temp/fgc06_state/resurrection.tes4test). First attempt from mwtest_fgc07_contract failed as designed: topic Contract is replaced by Biene Amelion once FGC07 = 10 |
+| fix_13 | 0000 from fg_rats_contract (4 attempts), 0100, then plain launch + console load | see text | 🛑 then RESOLVED: every SAVE LOAD between 04:42 and 05:25 died on one engine AV -- SkyrimSE+0x734a96 `or dword ptr [rax+0F4h], 200000h` with rax=0, in the tasklet/task region (+0x603356 / skse64+0x1044b on the stack), first seen 04:42:48; 6 of 6 loads crashed identically (dumps temp/crash/pid4988, pid11256, pid31492, pid31112, pid32156) while plain launches reached the menu and the same instance + saves had loaded 12+ times between 03:11 and 04:41 with no code changes in between (commit 30 GB free, one crash watcher since 00:29, no other sessions' processes). Attempt 3 of the rats chain was my own contention (`test instance already running (pid 31524)` = the manual launch probe still holding instance 1). A `build` of instance 1 CLEARED it: the next console load succeeded (FGC06Courier Running @0, goblinsdead 0 = the rats-era state) and every run since loads fine. Cause of the bad instance state NOT identified (the rebuild re-synced the ESM, BSAs, menus and runtime DLLs); watch for a recurrence. fgc01 then ran 10/11 (stop: fg_rats_confront `talk 0500BC69: no conversation opened`, Quill-Weave 45 away idle -- the known talk-swallow intermittent, FGC01Rats stages 10..80 all correct) and the resume `--from fg_rats_confront` passed 3/3 (confront 90, spare 105, quill_thanks 110: FGC01Rats COMPLETE). fgc02 4/4 (fgc02_report 100) |
 
 ---------------------------------------------------------------------------------------------------------
 # GENERIC MECHANISMS (harness / runner)
@@ -766,6 +793,233 @@ there is the CASE or the HARNESS first; from SE03 on, treat a failure as a likel
 | gnarl A/Bs | scratch watches + A/B copies (temp/si/nudge) | -- | 🟢 CAUSE 1, MEASURED: the authored race needs all three Go flags at 2 at once; Syndelius's third leg (568 units) holds that state ~1.5 game s = ~0.07 real s at test pace, shorter than one 0.1 s poll pass; the Gnarl misses it about half the time (sp2_1: Grommok 2, Lewin 2 on his last leg, Syndelius already 3). 🟢 CAUSE 2, MEASURED: Papyrus.0.log, 2.17 million stacks in 27 min + three "Suspended stack count is over our warning threshold" dumps: per-frame OnTrigger events from a static tapestry (SEDungeonTapestryD01, 000805C6) inside SE03WaitingRoomExitTrigger and from the player in SE03XedilianTriggerC1 starve the VM. A/Bs (instance only, output untouched): wake the Gnarl on each Go write 3/3 race passes; authored relative speeds (Speed/Athletics: Lewin 86, Grommok 91, Syndelius 100) + wake 3/4; flood removed by console 3/3; speeds alone 0/1. Side stops seen once each, not diagnosed: Lewin never finishing SE03LewinChamber1Start (stage 12 never), Grommok on SE03GrommokChamber1Done at the exit marker without his OnPackageEnd move (= si_3g/3i) |
 | -- | -- | -- | FIXES (script_convert, unconfirmed): (1) trigger_events.py: a `begin OnTrigger player` trigger handles no per-frame OnTrigger; OnTriggerEnter runs the body each frame (Utility.Wait(0.0)) until OnTriggerLeave (126 Oblivion scripts) -- script_convert.md#player-trigger-loop; on that build alone chamber1 1/2 (the race, cause 1). (2) watched_reads.py: an event write to a variable another poll reads wakes that poll's ONE carrier at once (38 Oblivion scripts, 77 sites, all listed and read: SE03 adventurers, SE10 chimes, SE32 fanatics, MS04/MS51 counters, sap pumps, ...) -- script_convert.md#watched-writes-wake-the-reader. Needs an import (new VMAD properties). NOT DONE: NPC SpeedMult from Speed/Athletics (every NPC is written 100; the authored formula's median would be 94, range 79-141; script_convert.md#speed-write-becomes-speedmult wrongly says "the converted actor already moves at its authored Speed") -- a design change, not made |
 | wr, gt, wr2, gs (11-24) | se03a_chamber1 on the two fixes (scripts + 1 import: 0 FormIDs moved / gone / new, 25 records' VMADs gained carrier properties) | see text | 🟢 Papyrus.0.log clean (0 dumps). Traced runs gt_1-3 (Debug.Trace on the instance only): the Gnarl saw all three Go flags at 2 within 0.1-0.4 s of the last write every time; windows lasted 1-6 real s. Its pass comes only every ~0.65 s (each pass reads the actors' variables, which waits on their busy scripts), so the 200-pass alpha fade (StartMeUp 7 -> 8) takes minutes: gt_3 reached stage 15 just after the case's 9000-tick cap -> cap raised to 18000 (a wait, not pace). Still lost twice (wr_1, wr2_2): no moment with all three at 2 -- the Gnarl's Follow of Lewin (SE03GnarlWideWander, Follow, count 100) keeps the growing Gnarl on him and pushes him off his route (wr2_2: Lewin 800 off course). In Oblivion the Gnarl is a Speed-25 creature (~236 u/s run vs Lewin's 316) and falls behind. A/B with the Gnarl's SpeedMult 50 by console: race won 3/3 (gs). THIRD STOP, measured live (gk_1): Grommok frozen 10 units INSIDE the entry ramp's collision (floor 273, he at 263.2, x -5816 on the stair from RuinsDOORshort01 down into XPXedilian01), engine package type 36 (MovementBlocked); evp, resetai, SetPos z and a player 255 away do nothing, MoveTo his marker frees him and stage 12 follows at once. Same signature as Baurus's stair stalls (35_4, 60a). Route picture: temp/si/nudge/xedilian01_grommok_walk.png (whole cell), _zoom.png. route_pic's predictor counts the initially disabled SE03CollisionBox02 as solid ("collision ahead" at -5551) = a tool gap. 🛑 OPEN, put to the user: (a) actor speeds from Speed/Athletics (NPCs and creatures), (b) actors sinking into ramps/steps at test pace |
+
+---------------------------------------------------------------------------------------------------------
+# QUESTS -- OBLIVION FIGHTERS GUILD (temp/fg_quest, first test 11-30)
+
+## FGC01Rats "A Rat Problem" (0000_rats.tes4test) -- COMPLETE (stage 110, 11-30)
+- Cases: join .. quill_suspect PASS earlier; checkpoint `mwtest_fg_rats_quill_suspect` (stage 70). watch_drop
+  3/3 PASS after the fix, then watch_drop..quill_thanks in one session 1/1 (confront 90, spare 105, thanks 110).
+- 🛑 CONVERSION BUG (watch_drop failed 3 runs): Quill-Weave froze ~646 short of FGC01QuillweaveMarker on
+  FGC01QuillWeaveDropPackage (PTDT.Type=1 venison INGR 0102229B -- a carried object, not a placed ref), package
+  current, procedure -1, stage 80 never. First fix (escortee = the runner's quest alias) failed the same:
+  MEASURED, escortee == owner stalls -- the Escort procedure reads distance 0, below its Follower Min Distance
+  120, so it never runs. RULE: an item-drop escort becomes a Travel to its PLDT destination (conditions and
+  OnPackageEnd intact). FIX: converter.py `_carried_object_target` + `_pick_escort` -> `_pick_travel`; a sole
+  placed reference of the base stays the escortee (tes5_import_package.md#object-escort-targets).
+- Census: 30 of 75 TES4 escorts carry PTDT.Type=1 -- 26 carried-object -> Travel, 3 sole-placement stay escorts
+  (EnilrothBarrel, GuilbertJemaneWeatherleahHideTreasure, MS22MaricEscapeWithCarving), 1 player base unchanged.
+  Import: exactly 26 PACKs changed (all to Travel 0x00016FAA), 0 FormIDs moved / gone / added. 48 tests pass.
+- HARNESS: fail_snapshot now reads the failed case's step and `probe` refs (position, package state) at the
+  first failure -- no --keep rerun needed (tools/live/tes4_cases.py `case_refs`, tests/test_tes4_cases.py).
+- Proof: before temp/fg_quest/watch_drop_fail.png (frozen short of the marker, stage 70), after
+  temp/fg_quest/after_drop_arrival.png (stage 80 set, DropPackage ended).
+
+## FGC02Protect "The Unfortunate Shopkeeper" (0100_protect.tes4test) -- COMPLETE (stage 100, 11-30)
+- Cases: contract, breakins, night_watch, report. Run 5 passed 4/4 after two measured CASE failures of
+  the contract case (run 3, run 4): (a) clicking "Advancement" the tick Azzan's greeting starts can lose
+  the click (run 3: no promotion line at all); (b) even when the promotion spoke (run 4, tick 224), the
+  next click read the rank before the line's End result ran `SetFactionRank`, so the Contract line 00036640
+  (rank-gateless) answered instead of 00035729 (rank >= 1, the only line that AddTopics "Norbert Lelles").
+  CASE FIX: `wait 60` after talk, `hear 600 AzzanREF promote you to Apprentice`,
+  `until 300 AzzanREF.IsTalking == 0` + `wait 30` before `ask "Contract"`.
+- Authored chain measured from the export: contract line 00035729 needs FGFacRep >= 2 (FGC01 set it) AND
+  GetFactionRank >= 1, so Advancement (INFO 00033567, rank == 0) must come first; Norbert's 3-line
+  "Break-ins" answer (0003573F) sets 20 and parks him at the Flowing Bowl (FGC02LellesSleep, stages
+  20..99); stage 20 enables AenvirREF (+ Storn / Dranas enable-children, disabled at Tamriel cell (0,0)
+  west of Anvil); FGC02ThievesNight (Find FGC02ThiefMarker, stage 20 && 22:00-04:00) walks them into the
+  store -- measured: all three were inside the store on the FIRST judge after `set gamehour to 23`
+  (their spawn is ~460 from the street door; they pathed there across unloaded cells at test pace);
+  three kills -> ThievesDead == 3 -> 30; Norbert at the Flowing Bowl answers at 30 -> 100.
+- Live probes on the kept game (run 4): `sqv FGConversations` = RUNNING, FGFacRep = 2, FGTestVAR* = 0,
+  TES4Unlock_advancementFG = 1, TES4Unlock_Contract = 1 -- every condition of the promotion line was true,
+  so the miss was case timing, not conversion. GetFactionRank prints nothing on the console (cannot be
+  an `until` left side); `X.IsTalking` works.
+- OBSERVATION, not a defect claim: output/Oblivion.esm has no seq/ folder (only TESGameSelect.seq is
+  deployed), yet FGConversations (Start Game Enabled, DNAM 0x11) runs in the game.
+- fail_snapshot probe-path VERIFIED on a live failure (open item closed): fg_7 ran a deliberate one-case
+  failure (temp/fg_quest_probe/zz_probe_test.tes4test: `probe AzzanREF` + `player.moveto QuillWeaveRef` +
+  an impossible `until GetStageDone FGC02Protect 12345`) from mwtest_fgc06_report. At the FIRST failure,
+  no --keep rerun, it wrote temp/fg_quest/probe_path_fail.txt / probe_path_fail.png:
+  `state: FGC02Protect: stage 100.00; crimetime=1 thievesdead=3` (quest block from the failed expect,
+  incl. number variables), `state: 05035743: ... Azzan ...` (the `probe`-only reference, resolved and
+  read with package/distance/dialogue state), `state: 0500BC69: ... Quill-Weave ... Distanceplayer=295.56`
+  (step-token reference). The earlier fgc02_contract failure showed the boundary: when the failed step
+  is an `ask`, no expect names the quest, so the quest block is absent -- refs still print.
+  temp/fg_quest/fgc02_contract_fail.txt is that earlier snapshot.
+- HARNESS: tools/live/watch_lane.py crashed when run by its own documented command (no module named
+  'tools'); a path bootstrap was added. fontTools was missing from the interpreter (build died in
+  gen_morrowind_menu_swf.embed_font); `pip install fonttools` (4.69.1).
+
+## FGC06Courier "The Desolate Mine" (0200_courier.tes4test) -- COMPLETE (stage 100, 11-30, first run)
+- Started at FGD00JoinFG completion (with FGC01Rats), sat at stage 0 all session. Note the authored
+  chain: FGC03Thieves "Den of Thieves" can ONLY start from FGD02DandD's stage-100 result (the only
+  StartQuest FGC03Thieves in the export; FGC07Heirloom likewise), so FGC06Courier is the next contract
+  that can actually run; questdone reaches 3 after FGC06 completes, which starts FGD01Default
+  (FGQuestTrack: questdone == 3).
+- Cases: contract (Burz, Cheydinhal Fighter's Guild, INFO 00027F86 -> 10 + the three weapons),
+  rienna (coc DesolateMine, 00028871 takes the bow -> 20), weapons (Elidor "Give sword." 000288AD,
+  Brag "Give hammer." 000288B2 -- the "Weapons Shipment" line lists both give choices, each give is
+  gaveweapon +1, FGC06Script sets 30 at 2), clear (ten hex FormID kills: 9 FGC06Goblin + boss,
+  goblinsdead -> 40), report (Burz 00028889 -> 100, no casualties).
+- Saw, not blocking: after a `coc` the bridge reply contains stray `X >> Y` console reads
+  (GetIsUsedItemType / IsChild / GetStage / GetDistance) -- cosmetic, every case passed.
+- `mwtest_fgc06_clear -- NOT SAVED` (Rienna's stage-40 StartConversation likely held a conversation);
+  fgc06_report ran in-session and saved, so only a resume FROM fgc06_clear would miss the save.
+- FIXED 11-30 (checkpoint fix): fgc06_clear now ends `wait 120` -> `bye if open` ->
+  `until 900 GetGlobalValue TES4DialogueOpen == 0`; rerun from fgc06_weapons passed and
+  `mwtest_fgc06_clear.ess` was saved (17:31), verified on disk.
+
+## Item-drop escort spot checks (11-30) -- RESOLVED: PSDT duration-0 window fix (cause + before/after below)
+- Case temp/fg_quest_probe/zz_escort_spot.tes4test (3 cases from mwtest_fgc06_report):
+  Salmo (SkingradSalmoBreadDelivery1), Mirisa (MirisaDeliverMeat), Oghash gra-Magul
+  (OrumGangMagulDeliverDrugs). One case's distance judge passed, two exit judges failed;
+  live probes then showed the pass to be a false positive, so NONE of the three deliveries
+  was observed reaching its destination.
+- MEASURED (temp/fg_quest/probe_pkg.py + fail_snapshot.running_package): MirisaDeliverMeat
+  NEVER became current in live samples at game hours 18.00 through 22.63 with venison 10
+  carried and MS46 at 100 (evp re-picked her explore package, not the delivery);
+  the case's `GetDistance < 60` came from aaaDefaultExploreEditorLoc768 wandering past
+  MirisaMeatDeliveryMarker. OrumGangMagulDeliverDrugs NEVER became current during its case
+  (game hour set to 6.5, the 1800-tick wait ran the hour to 14.83) with skooma 5 carried;
+  the fail snapshot shows aaaDefaultHomeOwner, and its DayOfWeek=5 gate was not isolated
+  from its Duration=0 window.
+- Both stalled packages have TES4 PSDT Duration=0 (hour 18 / dow 5 + hour 6), which the
+  hours-to-minutes conversion writes as 0 minutes; SkingradSalmoBreadDelivery1 (Duration=3
+  -> 180 minutes) DID become current (RunningPackage=05029496 at game hour 12.2) and Salmo
+  walked ~400 units toward the exit, then froze: the engine recreated a type-36
+  MovementBlocked package every sample at (111.55, -125.34, -152.16), 526.89 from street
+  door 00024E3D, and he never left within 1800 ticks in the case or 40 s live (unlocking
+  the interior Reinforced Door 0002CF18 did not release him). Mirisa's case also sets
+  startquest MS46 + setstage 100 (her default package gates on GetStage(MS46) < 100) and
+  additem venison; Oghash's sets additem skooma, which is what flips her list past
+  VisitImperialCity / GetDrugs.
+- MEASURED CAUSE AND FIX (amended 12-01): TES4 packs with an explicit hour and
+  Duration=0 converted to a 0-minute Skyrim window and never ran (the whole game
+  hour is in range in TES4, per fnv_decomp IsHourInRange); the converter now
+  writes 60 minutes (273 packs changed, one byte each). In-game before/after:
+  MirisaDeliverMeat never current in 20 samples before, current at 18.00 and
+  walking to its marker after (temp/psdt_fix/after_mirisa_deliver.png). The
+  residual starvation behind aaaDefaultHomeOwner (Run D: 0/24 across 93% of the
+  window) is a separate OPEN engine divergence
+  (docs/commentary/tes5_import_package.md#windowed-packs-starve-behind-an-any-time-pack).
+- Salmo's freeze is OPEN with the same signature as the worklog's type-36 /
+  Her script's OnPackageDone exchange (hand the courier the skooma, take his gold) never
+  ran because the package never ran. Skipped cleanly: CreatureGoblinDeliverHeadsA (combat
+  interference risk). Screenshots of the blocked actor: temp/fg_quest/salmo_house_probe.png,
+  temp/fg_quest/salmo_at_pos.png; no at-destination shot exists because no delivery
+  completed. Coverage note added to tes5_import_package.md#object-escort-targets.
+
+## FGD01Default "Report for duty" (0300_fgd_duties.tes4test) -- COMPLETE (12 cases shared with FGD02, 11-30)
+- Chain measured from the export (quest_brief + temp/fg_quest/infos.py): the rank gate is
+  real - Modryn's Duties answer INFO 00024289 ("I want you to contact Maglir", adds topic
+  Maglir) needs GetFactionRank(FightersGuild) >= 2 and FGConversations.FGFacRep >= 2, and
+  the Journeyman promotion INFO 00033565 needs FGFacRep == 6, which FGC01+FGC02+FGC06 at
+  +2 each reach, so fgd01_promote asks Advancement at Modryn first (one conversation,
+  "name you Journeyman" heard, rank set at the line's end).
+- Cases and stages: vilena (Duties -> 10), modryn_assign (Duties -> Maglir -> Defaulted in
+  one conversation -> 20), maglir_journal at SkingradWestWealdInn (Defaulted adds the
+  journal topic, its answer -> 40 + BrenusAstisJournalREF enabled), take_journal (coc
+  FallenRockCave, take -> 50 by FGD01DefaultScript), report (Defaulted choice "I completed
+  the task. Here's the journal." -> 100, which starts FGD02DandD and stops FGD01Default).
+- Skipped on purpose: stage 30 (a Skingrad street citizen's Maglir answer; journal text,
+  gates nothing - stage 40 needs only GetIsID Maglir) and stage 60 (Maglir's post-recovery
+  report; the final Modryn line needs stage 50..99 only).
+- Modryn's duties GREETING INFO 0002A2AC adds topic Duties; Vilena's answer 0000344B sets
+  10 and stops FGInterimConversation.
+
+## FGD02DandD "Causing trouble" (0300_fgd_duties.tes4test) -- COMPLETE (11-30)
+- assign: Modryn's Duties answer 0002C7E3 (rank >= 2, FGFacRep >= 4, FGD02 < 10) adds
+  Causing trouble, his Causing trouble line 0002C7C4 -> 10 and adds the three names.
+  laylow: Margarte answers Causing trouble (000535F2 is the only valid line for her) -> 20;
+  Vantus was avoided at stage 10 because both 000535F1 and 0002C7B0 are valid for him.
+  confront at LeyawiinFiveClawsLodge: Vantus Causing trouble 0002C7B0 adds Blackwood
+  Company, 0002C7BB -> 50, choice "You need work to keep busy." -> 55 (adds Fighters Guild
+  Jobs). margarte_jobs: 0002C7A0 -> 70, player.additem 0001EBFE 5 (Ectoplasm), second ask
+  00071096 -> 75. tell_vantus -> 80. report: Modryn 0002AE34 -> 100.
+- The stage-100 boundary is asserted in-game: `expect GetQuestRunning FGC03Thieves == 1`
+  passed (fg_11), so the StartQuest FGC03Thieves / FGC07Heirloom pair in that result runs;
+  FGC03Thieves itself is NOT drafted yet.
+- One case bug found by the run: Ectoplasm is 0001EBFE (infos.py prints p1 as decimal
+  125950); the wrong 0001E8F8 failed with `Item not found`.
+- Not run this session (budget): FGC03Thieves "Den of Thieves".
+
+## FGC03Thieves "Den of Thieves" (0400_thieves.tes4test) -- COMPLETE (stage 100, 12-01)
+- Runs fg_13 + fg_14 (7 cases total, 5 in 0400): promote_contract, lead, newheim,
+  clear, report all PASS. Chain measured from the export (quest_brief, infos.py,
+  topic_reveal.py, SCPT.txt): both FGC03's and FGC07's Contract answers need player
+  rank >= 3 (GetFactionRank FightersGuild, Run On = Target), so the first case
+  promotes (INFO 00033563: rank == 2 && FGFacRep == 10 -> Swordsman) and only then
+  asks Contract (00002E59 adds Thieves) and Thieves (00002E48 -> 10, which enables
+  CingaerREF and the seven enable-child thieves in HrotaCave and starts FGC03Flagon).
+- Stage 20 needs an AnvilFaction citizen with converted disposition >= 60: run 13's
+  PinarusInventiusRef got refusal line 00002E5F ("I don't think I know you well
+  enough", disposition 47). temp/fg_quest/disp_census.py computes each member's
+  converted starting disposition (player_disposition from actor_common): Mirabelle
+  Monet 67, Marc Gulitte 64, Vigdis 63, Felen Relas 62, Pinarus 47, Newheim 32;
+  the case points at MirabelleMonetRef and passed. Disposition in-game is the
+  actor's TES4DispositionFaction rank and nothing in a TES4 run raises it, so only
+  citizens that START at 60+ can ever answer this line -- put to the coordinator.
+- Stage 30: all eight ACHR in HrotaCave (cell 00035681) carry FGC03ThiefScript
+  (00002E8D), so fgc03_clear kills CingaerREF 00002E9F plus 0000342C-0000342F and
+  00002E9C-00002E9E by FormID; FGC03Script sets 30 at ThievesDead >= 8 (first try).
+  Stage 100: Azzan's Thieves answer 00035741. FGC03Flagon (auto-started at 10)
+  is NOT drafted.
+
+## FGC07Heirloom "Amelion's Debt" (0500_heirloom.tes4test) -- contract UNBLOCKED (12-01); biene onward not run
+- 5 cases drafted; BOTH validators pass (oblivion_case_check, ask_chain_check: 6
+  files, 0 flags). Chain: Burz Contract 00009218 (FGC07 == 0, FGC06 >= 100, rank
+  >= 3) -> 10 + topic Biene Amelion; Biene's greeting 000091F2 adds Debt, Debt
+  000091F7 offers "Where is your father?", his answers add Sword and Armor, her
+  answer sets 20, the choice 000091FD sets 25; tomb items REFR 00016C3C sword +
+  00016C3B cuirass in AmelionFamilyTomb02 (take -> FGC07Script sets 30), give
+  choice 00009213 -> 50, Burz 000091CF -> 100. fgc07_biene/give carry
+  player.additem 0000000F 2000 (000091F1 / 000091D4 need gold >= 1000).
+- ROOT CAUSE (found and fixed 12-01; was "cause NOT isolated" below): the
+  generated `TES4SetStage` refused a done stage only while the quest was NOT
+  running, so FGC06Script's poll re-set stage 40 on every pass behind
+  `goblinsdead >= 10` and reached the raw `SetStage` on the STOPPED quest,
+  which STARTS it (measured: `setstage FGC06Courier 55` on the stopped quest
+  comes up Running @0, fresh instance). The stage-100 fragment yields the VM
+  mid-call (`TES4Start(FGInterimConversation)`), the poll's in-flight
+  `SetStage(40)` survives the fragment's `Stop()`, and the quest is
+  resurrected at stage 40 with zeroed vars and done-set {40}. Measured in
+  saves: run 6's mwtest_fgc06_report.ess loads as 40 / Running / goblinsdead
+  0 / gaveweapon 0 while its sibling mwtest_fgc06_clear.ess is healthy
+  (40 / 10 / 2); every fgd01/fgd02/fgc03 descendant read 40 / 0 / 0. The
+  stale state made Burz's report line 00028889 (valid at stage 40..99) beat
+  00009218 (needs FGC06 >= 100), so fgc07_contract failed 0 of 3
+  (fg_14/15/16). The fix: `assemble.quest_restart` hoists the done-stage
+  refusal above everything (repeat-stage quests exempt) and
+  `TES4Polyfill.SetStage` refuses a done stage too, with the new
+  `SetStageRepeat` for scriptless repeat-stage quests
+  (docs/commentary/script_convert.md#setstage-refuses-a-done-stage).
+- VERIFICATION (12-01, instance 1, scripts Oblivion 16900/16900, FalloutNV
+  18417/18417; Nehrim not buildable on this machine): the known repro context
+  (temp/fgc06_state/chain_dirty.tes4test) ran 4x -- runs 1/2/4 end
+  `Stopped @100, goblinsdead 10, gaveweapon 2` at every probe and in the
+  checkpoint save (before: 2 of 4 corrupted); run 3 took the authored
+  casualties path (Rienna died, INFO 00027F85 -> 110, quest Stopped, vars
+  intact -- not corruption). report_probe 2/2. The FG lineage was regenerated
+  on the fixed build (0200 contract/rienna/weapons PASS, 0300 12/12, 0400
+  5/5), and fgc07_contract passed 1/1 with Burz answering 00009218 ("I've got
+  another contract for you, meat"); the regenerated fgc03_report.ess dumps
+  10/2 where the backed-up broken one dumps 0/0. A re-ask of "Contract" on the
+  completed quest (temp/fgc06_state/resurrection.tes4test) leaves
+  FGC06Courier `Stopped @100, 10/2` at both probes. The FG suite then passed
+  in full on this build: fgc01 13/13 (10 then a 3-case resume after the
+  known talk-swallow at fg_rats_confront), fgc02 4/4, fgd01+fgd02 12/12,
+  fgc03 5/5, fgc07_contract 1/1. fgc07_biene onward still not run.
+- NOTED: fgc06_clear's settle tail now fails with a stuck stage-40
+  force-greet conversation (DialogueMenu held, TES4DialogueOpen 1 for 900
+  ticks; speaker Elidor/Brag on the pool arm `StartConversation Player
+  Greeting` topic 000000C8). A/B with the pre-fix TES4_FGC06Script.pex and
+  then BOTH pre-fix pex as loose overrides fails identically, so the setstage
+  refusal is exonerated; the behavior is pre-existing in this era (fg_12
+  passed the tail once on 11-30). OPEN, not caused by this fix.
+- Side lesson (still true): the report line's result lands late -- a 300-tick
+  until fails while 900 passes (run 6's case correctly used 900). No case
+  changes were made to get past the corruption.
 
 ---------------------------------------------------------------------------------------------------------
 # QUESTS -- MORROBLIVION GUILDS (tes_runtime/tes/testdata/quests/morroblivion_guilds)

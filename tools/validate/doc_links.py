@@ -19,6 +19,10 @@ import re
 import sys
 from pathlib import Path
 
+if __package__ in (None, ''):  # `python tools/validate/doc_links.py` puts only this folder on sys.path
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__)))))
+
 from tools.validate import code_rules as CR
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -133,7 +137,7 @@ def unbound() -> list:
 
 
 def unindexed() -> list:
-    """Docs missing a row in `docs/README.md`, which is the index."""
+    """Docs missing a row in `docs/README.md#where-does-my-new-document-go`, the index."""
     index = DOCS / 'README.md'
     if not index.exists():
         return []

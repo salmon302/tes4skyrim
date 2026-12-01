@@ -149,6 +149,22 @@ def test_psdt_duration_hours_become_minutes():
     assert duration == 8 * 60
 
 
+@pytest.mark.parametrize('time,duration_hours,expected_minutes', [
+    (18, 0, 60),      # explicit hour, zero duration -> the whole game hour
+    (18, 3, 180),     # explicit duration stays hours * 60
+    (-1, 0, 0),       # Any Time keeps duration 0 (vanilla's pairing)
+    (12, 25, 1500),   # wrap pack (hour + duration > 24) stays hours * 60
+    (0, 0, 60),       # hour 0 with zero duration -> 60 minutes, not 0
+])
+def test_psdt_duration_mapping(time, duration_hours, expected_minutes):
+    """TES4 (hour, duration-hours) -> TES5 minutes: Duration=0 with an
+    explicit hour must cover the whole hour, or the pack never fires."""
+    rec = _pack(4, **{'PSDT.Time': time, 'PSDT.Duration': duration_hours})
+    _, _, _, hour, minute, minutes = struct.unpack('<bbBbb3xi', build_psdt(rec))
+    assert minutes == expected_minutes
+    assert minute == (0 if hour >= 0 else -1)
+
+
 # --- Flags: re-derived per bit, never blind-copied ------------------------
 
 def test_flags_are_remapped_not_copied():

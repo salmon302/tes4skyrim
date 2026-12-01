@@ -72,6 +72,7 @@ constexpr int kMoveLandTicks = 30;
 struct Calls {
     GetPlayerFn player = nullptr;
     RefFormFn parentCell = nullptr;
+    RefFormFn worldSpace = nullptr;
     RefBoolFn cellIsInterior = nullptr;
     RefBoolFn is3DLoaded = nullptr;
     ActivateFn activate = nullptr;
@@ -404,8 +405,11 @@ bool InTalkReach(void* npc, void* player) {
     if (!g_c.parentCell) return true;
     void* npcCell = g_c.parentCell(g_api.vm, 0, npc);
     void* playerCell = g_c.parentCell(g_api.vm, 0, player);
+    void* npcWorld = g_c.worldSpace ? g_c.worldSpace(g_api.vm, 0, npc) : nullptr;
+    void* playerWorld = g_c.worldSpace ? g_c.worldSpace(g_api.vm, 0, player) : nullptr;
     const bool outdoors = npcCell && playerCell && g_c.cellIsInterior &&
-                          !g_c.cellIsInterior(g_api.vm, 0, npcCell) && !g_c.cellIsInterior(g_api.vm, 0, playerCell);
+                          !g_c.cellIsInterior(g_api.vm, 0, npcCell) && !g_c.cellIsInterior(g_api.vm, 0, playerCell) &&
+                          npcWorld && npcWorld == playerWorld;
     return (npcCell == playerCell || outdoors) && Apart(player, npc) <= kTalkReach;
 }
 
@@ -605,6 +609,7 @@ void Bind(T& slot, const char* name, std::uint64_t id) {
 bool ResolveCalls() {
     Bind(g_c.player, "Game.GetPlayer", ids::kGetPlayer);
     Bind(g_c.parentCell, "ObjectReference.GetParentCell", ids::kRefGetParentCell);
+    Bind(g_c.worldSpace, "ObjectReference.GetWorldSpace", ids::kRefGetWorldSpace);
     Bind(g_c.cellIsInterior, "Cell.IsInterior", ids::kCellIsInterior);
     Bind(g_c.is3DLoaded, "ObjectReference.Is3DLoaded", ids::kRefIs3DLoaded);
     Bind(g_c.activate, "ObjectReference.Activate", ids::kRefActivate);

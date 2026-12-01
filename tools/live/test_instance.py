@@ -38,6 +38,7 @@ from asset_convert.sources import output_files
 from asset_convert.sources.hybrid_assets import MOD_NAME as HYBRID_MOD, is_hybrid
 from output_layout import record_dir
 from core.chargen_source import candidates
+from core.gui.config import load_config
 from core.subprocess_flags import POPEN_FLAGS
 from source_paths import find_game_path
 from tools.live import crash_capture, fail_snapshot, hidden_launch, instance_lock, obs_record, silences, tes4_cases
@@ -49,7 +50,7 @@ from tools.release.runtime_files import MOD_NAME, MODS
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 #: Instance 1's folder; instance N > 1 lives in "<this> N" with its own pipe and desktop.
-FIRST_INSTANCE = r'C:\Other Games\Skyrim Test'
+FIRST_INSTANCE = load_config().get('testInstancePath') or r'C:\Other Games\Skyrim Test'
 INSTANCE = FIRST_INSTANCE
 PROFILE = os.path.join(INSTANCE, '_profile')
 DOCUMENTS = os.path.join(PROFILE, 'Documents')
@@ -74,8 +75,9 @@ BUTTON_PRESS_ID = 52279
 #: Startup popups that pause the game, RTTI class -> registered menu name.
 STARTUP_POPUPS = (('MessageBoxMenu', 'MessageBoxMenu'), ('loginMenu@LoginMenu', 'Login Menu'))
 LOADING_MENU = 'LoadingMenu'
-UNPACKED_EXE = (r'C:\Program Files (x86)\Steam\steamapps\content\app_489830'
-                r'\depot_489833\SkyrimSE.1.6.1170.unpacked.exe')
+UNPACKED_EXE = load_config().get('testUnpackedExe') or (
+    r'C:\Program Files (x86)\Steam\steamapps\content\app_489830'
+    r'\depot_489833\SkyrimSE.1.6.1170.unpacked.exe')
 SKSE_DLL = 'skse64_1_6_1170.dll'
 #: The SKSE release archive, extracted here: its Data\Scripts are the .pex its Papyrus functions need.
 SKSE_RELEASE = os.path.join(INSTANCE, '_skse')
@@ -83,8 +85,8 @@ ADDRESS_LIBRARY = os.path.join('SKSE', 'Plugins', 'versionlib-1-6-1170-0.bin')
 SANDBOX_DLL = os.path.join(REPO, 'game_bridge', 'sandbox', 'TESSandbox.dll')
 BRIDGE_DLL = os.path.join(REPO, 'game_bridge', 'TESGameBridge.dll')
 #: Game-root files the vanilla game and SKSE need; the CK, mod loaders and ENB stay out.
-ROOT_FILES = ('steam_api64.dll', 'bink2w64.dll', 'd3dcompiler_46.dll', 'tbb.dll',
-              'tbbmalloc.dll', 'Skyrim_Default.ini', 'Low.ini', 'Medium.ini', 'High.ini',
+ROOT_FILES = ('steam_api64.dll', 'bink2w64.dll', 'd3dcompiler_46.dll',
+              'Skyrim_Default.ini', 'Low.ini', 'Medium.ini', 'High.ini',
               'Ultra.ini', SKSE_DLL)
 #: The vanilla masters and archives; Creation Club content is left out on purpose.
 DATA_FILES = ('Skyrim.esm', 'Update.esm', 'Dawnguard.esm', 'HearthFires.esm',
@@ -146,8 +148,8 @@ def share_saves() -> None:
 
 
 def steam_dir() -> str:
-    """The Steam install's game root, from the registry."""
-    data = find_game_path('skyrimse')
+    """The configured or registry-detected Skyrim game root."""
+    data = find_game_path('skyrimse', load_config())
     if not data:
         sys.exit('Skyrim SE install not found in the registry')
     return os.path.dirname(data)
@@ -405,7 +407,15 @@ def build(steam_exe: bool, plugins, mods=(), skse_plugins=()) -> None:
     link(os.path.join(root, 'SkyrimSE.exe') if steam_exe else UNPACKED_EXE,
          os.path.join(INSTANCE, 'SkyrimSE.exe'))
     for name in ROOT_FILES:
-        link(os.path.join(root, name), os.path.join(INSTANCE, name))
+        src = os.path.join(root, name)
+        if name == 'd3dcompiler_46.dll' and not os.path.isfile(src):
+            src = load_config().get('testD3DCompilerPath', src)
+            copy_runtime_file(src, os.path.join(INSTANCE, name))
+        else:
+            link(src, os.path.join(INSTANCE, name))
+    for name in ('tbb.dll', 'tbbmalloc.dll'):
+        if os.path.isfile(os.path.join(root, name)):
+            link(os.path.join(root, name), os.path.join(INSTANCE, name))
     archives = [os.path.basename(p) for p in glob.glob(os.path.join(root, 'Data', 'Skyrim - *.bsa'))]
     for name in list(DATA_FILES) + archives + list(plugins):
         link(os.path.join(root, 'Data', name), os.path.join(data, name))
@@ -1054,13 +1064,17 @@ def mw_respond(_bridge: Bridge):
 MW_GAME = CaseGame('TES_MW_TEST_', '.mwtest', 'MorrowindRuntime.log', 0.5, mw_respond)
 
 
-def print_failure(bridge: Bridge, line: dict, names) -> None:
+def print_failure(bridge: Bridge, line: dict, names, cases: str) -> None:
     """Prints and files the game's state for the failed case `line`, with a screenshot.
+
+    `cases` is the case file the run executes; the failed case's own body supplies
+    its extra snapshot references.
 
     See: docs/commentary/headless_testing.md#failure-snapshot
     """
     try:
-        for text in fail_snapshot.snapshot(bridge, line, names, open_menus, PROFILE):
+        extra = tes4_cases.case_refs(cases, line['case'], names)
+        for text in fail_snapshot.snapshot(bridge, line, names, open_menus, PROFILE, extra):
             print('  state: %s' % text)
         shot(os.path.join(PROFILE, 'fail_%s.png' % line['case']))
     except (OSError, ValueError, BridgeError) as error:
@@ -1075,11 +1089,13 @@ def tes4_game() -> CaseGame:
     plugins_txt = os.path.join(LOCAL_APPDATA, 'Skyrim Special Edition', 'Plugins.txt')
     names = tes4_cases.build_names(plugins_txt)
     lengths = silences.Lengths(silences.export_dirs(plugins_txt))
+    prepared = os.path.join(PROFILE, 'cases_prepared.tes4test')
 
     def respond(bridge: Bridge):
         """The line handler for one run; reads the Papyrus log from its start."""
         papyrus = tes4_cases.PapyrusLog(os.path.join(MY_GAMES, 'Logs', 'Script', 'Papyrus.0.log'))
         quiet = silences.Silences(lengths)
+        judge_log = tes4_cases.JudgeLog()
 
         def reply(line: dict):
             """A request's answer; None for every other line, printing spoken lines and noting a case's
@@ -1090,15 +1106,15 @@ def tes4_game() -> CaseGame:
             if 'speaker' in line:
                 tes4_cases.print_spoken(line, names)
             if 'case' in line:
+                judge_log.flush()
                 line['papyrus'] = papyrus.new_errors()
                 for error in line['papyrus']:
                     print('  papyrus: %s' % error)
                 if not line['ok']:
-                    print_failure(bridge, line, names)
-            return tes4_cases.answer(bridge, line, names) if 'run' in line or 'judge' in line else None
+                    print_failure(bridge, line, names, prepared)
+            return tes4_cases.answer(bridge, line, names, judge_log) if 'run' in line or 'judge' in line else None
         return reply
 
-    prepared = os.path.join(PROFILE, 'cases_prepared.tes4test')
     return CaseGame('TES_TEST_', '.tes4test', 'TESRuntime.log', 0.1, respond,
                     lambda cases: tes4_cases.prepare(cases, names, prepared), tes4_cases.GAME_ENCODING)
 
@@ -1217,8 +1233,10 @@ def launch_hd() -> None:
 
 def stop() -> None:
     """Terminates the test instance, never a process outside its folder, and restores the Low preset."""
-    write_prefs(INSTANCE, 'Low.ini')
-    write_skyrim_ini(INSTANCE)
+    if os.path.isfile(os.path.join(INSTANCE, 'Low.ini')):
+        write_prefs(INSTANCE, 'Low.ini')
+    if os.path.isfile(os.path.join(INSTANCE, 'Skyrim_Default.ini')):
+        write_skyrim_ini(INSTANCE)
     pid = running_pid()
     if not pid:
         print('not running')

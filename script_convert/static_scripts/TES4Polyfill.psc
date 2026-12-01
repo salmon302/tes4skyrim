@@ -925,7 +925,21 @@ String Function AnyStageEventName() Global
 EndFunction
 
 ; TES4 SetStage on a quest with no converted script (one that has uses its TES4SetStage).
+; TES4 does nothing when the stage is already done, and a raw SetStage STARTS a
+; stopped quest, so a done stage is refused first. An Allow-Repeated-Stages quest
+; sets through SetStageRepeat (its callers route there).
 Bool Function SetStage(Quest akQuest, Int aiStage) Global
+  If akQuest.GetStageDone(aiStage)
+    Return False
+  EndIf
+  Bool done = akQuest.SetStage(aiStage)
+  StageSet(akQuest)
+  Return done
+EndFunction
+
+; SetStage for an Allow-Repeated-Stages quest with no converted script: setting
+; an already-done stage re-runs its result, so there is no refusal here.
+Bool Function SetStageRepeat(Quest akQuest, Int aiStage) Global
   Bool done = akQuest.SetStage(aiStage)
   StageSet(akQuest)
   Return done
