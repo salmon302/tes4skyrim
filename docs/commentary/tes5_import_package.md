@@ -1267,6 +1267,51 @@ from the wheel on `MQ05BaurusOpenSewerDoor` with AI procedure -1 for 3600 ticks 
 never started. One console `evp` with it current started it at once (27c measured the same). A re-check made
 inside the end is the one that leaves it unstarted. Headless only, not confirmed in game.
 
+CORRECTED 2026-12-03 (MEASURED, attempt v1 of the fgc06 arc): an OnEnd completion
+latch does NOT stop the immediate re-pick of a conversation cut off at close --
+the bye closed the conversation at tick 909 and the gate release re-picked the
+package at 939, BEFORE the OnEnd fragment ran. "OnEnd fires on completion only"
+is Oblivion's rule, but it is not a spend that wins the race against
+`DialogueGateTick`'s release. The shipped `TES4_PackageDone`/`TES4_ScriptPackageDone`
+completion latch shares this close-before-OnEnd race for every quest-gated
+Once Per Day package (~112 sites); it is filed as an OPEN item in
+docs/audits/oblivion_quest_runs.md, not fixed in this arc.
+
+<a id="force-greet-scene-retire"></a>
+
+**Code:** `packages/converter.py::latches_after_greeting`, `pipeline_records._latch_pack`,
+`static_scripts/TES4_ForceGreetHold.psc`, `static_scripts/TES4_GreetOpenWatch.psc`,
+`static_scripts/TES4_ForceGreetDone.psc`, `base/owned_records.create_greet_open_watch`.
+Confirmed in game 2026-12-03: fgc06_clear 3/3 non-vacuous (temp/fg_stuck/rcscene5_batch.out).
+
+The stage-40 beat of FGC06Courier is ONE authored moment with up to four queued
+greets: the three Find-to-player wander packages (000292CB Elidor / 000292CC
+Rienna / 000292D0 Brag, all `goblinsdead >= 10`) plus FGC06Script's
+`RiennaRef.StartConversation Player Greeting` pool arm. One conversation speaks;
+the rest retire. The mechanism, the semantic and the census live in
+docs/reference/package_ai_contracts.md#a-force-greet-must-be-able-to-retire.
+The case tail models the player: wait for the beat (arrival measured +84 to
+>+130 ticks; with the player placed at the greeter's side it opens on the first
+poll, temp/fg_stuck/aii_prox.out), hear the line, `bye`, then require the quiet.
+
+MEASURED -- latents do not survive the package-pick stack. Three-way evidence
+from the fgc06 arc attempts: (1) attempt v2 set the latch non-latently inside
+`Fragment_0` and it armed (latch 1000000, greeting suppressed); (2) attempt A-i
+added `While !IsInDialogueWithPlayer() / Utility.WaitMenuMode(0.1)` and it
+NEVER armed -- latch 0 through tick 1500 with the conversation open
+(temp/fg_stuck/latch_trace3.out); (3) the shipped
+`TES4Polyfill.HoldExitUntilAnswered` works from the same fragment precisely
+because it is a single non-latent `SendModEvent("TES4HoldExit")`. So the whole
+retire path holds no waits: event edges only.
+
+Attempt history kept as measured findings: v1 (daily latch at OnEnd) lost the
+re-pick race above; v2 (permanent latch at OnBegin) suppressed the FIRST
+greeting -- its 3/3 was vacuous; v3 (engine Once Per Day flag 0x400 on all 136
+unflagged greets) deployed and verified in the ESM, yet the loop persisted --
+the flag spends on completion, and early-closed conversations never complete;
+A-i (latch at conversation open, wait loop) never armed in game (the latent
+finding above). A-ii-P shipped: watcher quest + edge events, no latents.
+
 ## Follow with a destination is FollowTo
 <a id="follow-with-a-destination-is-followto"></a>
 

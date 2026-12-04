@@ -3,6 +3,8 @@
 ## 🛑 USER'S STANDING INSTRUCTIONS -- obey every one, every time
 1. 🛑 (user, 11-16: "NO EXCEPTIONS EVER") Read THIS WHOLE FILE before working on ANY automated quest run --
    at the start of the work, and after every compaction or resume (a hook enforces the latter). Not sections: all of it.
+   Exception for SUBAGENTS (user, 12-03): a worker dispatched on ONE quest gets that quest's entry embedded in
+   its prompt and works only that entry (offset reads and edits), never the whole file.
 2. Goal: two back-to-back clean full runs. Known failures fixed one by one first; in a full run, fix a failure
    and resume from it, never restart everything. Never stop a running loop or lane.
 3. One pass proves nothing: 3 consecutive passes per changed case (repeat_case.py); flaky history needs more.
@@ -66,7 +68,7 @@
 - Before touching a quest: read its entry; never re-try an attempt listed under "Failed".
 - A quest that keeps coming back = a generic bug patched around per case: fix the mechanism once.
 - Context discipline: pull numbers (grep -c, tail -1, one field), never raw logs/scripts/JSON/disassembly.
-  Heavy digging -> haiku/sonnet subagent, one-paragraph answer. Run output lands in temp/full_run/ (disposable).
+  Heavy digging -> flash/pro subagent, one-paragraph answer. Run output lands in temp/full_run/ (disposable).
 
 ## Goal and procedure
 - GOAL: two back-to-back, fully autonomous, fully clean full runs of every .mwtest under

@@ -130,7 +130,8 @@ Designed, NOT yet built. Opens with `Status: PLAN`. Becomes commentary when buil
 | [navmesh_lattice.md](plans/navmesh_lattice.md) | Lattice navmesh generator: collision columns grown from the pathgrid (experimental, opt-in via `--navmesh-generator lattice`) |
 | [oblivion_native_scripts.md](plans/oblivion_native_scripts.md) | Run TES4 scripts on MorrowindRuntime's tick and the vendored interpreter, one ported command at a time |
 | [morrowind_object_scripts.md](plans/morrowind_object_scripts.md) | Move TES3 object scripts off the lossy Papyrus path onto the vendored interpreter |
-| [in_app_update.md](plans/in_app_update.md) | In-app update: download only what changed — design plan |
+| [in_app_update.md](plans/in_app_update.md) | In-app update: download only what changed - design plan |
+| [formid_stability.md](plans/formid_stability.md) | Shipped-id registry for derive_formid: defer_derivation and the save-game contract (Fork B, awaiting approval) |
 | [vanilla_creature_swap.md](plans/vanilla_creature_swap.md) | Plan — "Vanilla Creature Swap" ESP generator + GUI |
 | [vanilla_item_swap.md](plans/vanilla_item_swap.md) | Plan — "Vanilla Item Swap" (ingredients, food, clutter) + preview renderer |
 
@@ -144,6 +145,7 @@ A dated sweep over a corpus, with counts. Frozen once written; a re-audit is a N
 | [ck_warnings.md](audits/ck_warnings.md) | CK Warnings Audit — Oblivion.esm |
 | [edit_gate_refusals.md](audits/edit_gate_refusals.md) | What agents hit at the code-rules and shell gates, the four shell holes closed, and a replay of the fix |
 | [diagnosis_sources.md](audits/diagnosis_sources.md) | Which sources actually solved bugs, from 46 fixes across 35 sessions — the evidence for CLAUDE.md's source order |
+| [workflow_costs.md](audits/workflow_costs.md) | Where the worker credits and wall-clock time went on 2026-12-03, and the rule or tool each measurement changed |
 | [headless_quest_runs.md](audits/headless_quest_runs.md) | Every fix from the headless Morrowind and Arktwend quest runs, by quest, and the findings left open |
 | [quest_test_coverage.md](audits/quest_test_coverage.md) | How many of each game's journal quests the headless quest cases check, and which questlines pass |
 | [fallout_nv_mesh_conversion.md](audits/fallout_nv_mesh_conversion.md) | Fallout NV / FO3 mesh conversion — what already works, and the particle-NIF defect |

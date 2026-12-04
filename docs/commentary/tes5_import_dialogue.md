@@ -1916,6 +1916,12 @@ eligible line stays permanently re-playable, the engine re-picks from the whole
 pool on each greeting attempt, and NPCs quip on repeat. All 5,636 converted HELO
 lines had reset=0, where vanilla sets a real value on 65% of its greetings.
 
+MEASURED census (2026-12-03, temp/fg_stuck/enam_census.py): the TES4 export's
+`ENAM=` appears only as enchantment pointers on AMMO/ARMO/BOOK/CLOT/WEAP -- no
+INFO record carries reset data to copy, so the field is synthesized Skyrim-side:
+`_info_enam` writes `_BARK_RESET_TICKS` on a plain bark and 0 on choice and
+say-once lines (run 39e).
+
 Units: the engine reads the second field as trunc(days * 65535)
 (`docs/reference/dialogue_engine_contracts.md` -- `TESTopicInfo::LoadForm` mulss
 by 65535.0), so the CK's "hours until reset" H is stored as H/24 * 65535.

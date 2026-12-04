@@ -747,8 +747,8 @@ waiting for an NPC, SetDisposition for persuasion, generic fixes only, no docs/t
 # UNCOMMITTED CHANGES (this worklog's work; the user commits after in-game testing)
 - tes_runtime/common/test_runner.cpp (`ask` waits) + rebuilt TESRuntime.dll; tools/live/test_instance.py
   (QUEST_FAST_CONSOLE); the oblivion_main cases; this file; .claude/hooks/worklog_gate.py + settings.json
-  (lock follows the worklog the session used, per-session state; user-authorized 11-12) and CLAUDE.md's rule. One-offs: temp/oblivion_case_check.py,
-  temp/tes4_src.py, temp/probe_wait.tes4test (gone). The console probe is now tools/live/tes4_console.py.
+  (lock follows the worklog the session used, per-session state; user-authorized 11-12) and CLAUDE.md's rule. One-offs: tools/validate/oblivion_case_check.py
+  (moved out of temp 12-03; vocabulary synced to TestStepNames), temp/tes4_src.py, temp/probe_wait.tes4test (gone). The console probe is now tools/live/tes4_console.py.
 
 - 11-12 later: (chargen_menu.cpp change REVERTED, see ledger); runner: Talked() skips activation when a conversation is open, NoteMenus()
   logs menu changes; 0300 Kvatch cases drafted to MQ03 50 (sigil key, stone, plaza, battle, chapel/Martin).
@@ -869,6 +869,91 @@ there is the CASE or the HARNESS first; from SE03 on, treat a failure as a likel
 - FIXED 11-30 (checkpoint fix): fgc06_clear now ends `wait 120` -> `bye if open` ->
   `until 900 GetGlobalValue TES4DialogueOpen == 0`; rerun from fgc06_weapons passed and
   `mwtest_fgc06_clear.ess` was saved (17:31), verified on disk.
+- FIXED 12-03 (the stuck stage-40 conversation, this arc): CAUSE, MEASURED -- the stage-40 beat
+  queues up to FOUR greets: Elidor/Rienna/Brag's Find-to-player wander packages (export
+  000292CB/CC/D0, identical `goblinsdead >= 10` conditions, PKDT.Flags=0 so no retire) plus
+  FGC06Script's `RiennaRef.StartConversation Player Greeting` pool arm. One conversation speaks,
+  the case's single `bye` closes it, and `DialogueGateTick`'s release at close+0.5 s re-picks the
+  next still-valid greet -- whose conversation then sits open forever, so `until 900
+  TES4DialogueOpen == 0` never passes. SHIPPED: the greeting-beat SCENE RETIRE (static scripts
+  only + the TES4GreetOpenWatch quest): the opener's listener latches its `TES4PackDone_*` to
+  1000000 and broadcasts `TES4GreetFired`; every registered greet latches on that event; the pool
+  arm clears its slot out-of-conversation; the watcher re-broadcasts the scene for 30 s so a
+  sibling picking late at the gate release retires before it can walk. Contract, alternatives and
+  census: docs/reference/package_ai_contracts.md#a-force-greet-must-be-able-to-retire; mechanism
+  rationale, attempt history (v1 daily-latch-at-OnEnd lost the race: bye 909 -> reopen 939 before
+  OnEnd; v2 permanent latch at OnBegin suppressed the FIRST greeting, vacuous 3/3; v3 engine OPD
+  flag 0x400 deployed and verified yet the loop persisted -- it spends on completion only;
+  A-i latch-at-open with a `WaitMenuMode` loop never armed) and the three-way latent evidence:
+  docs/commentary/tes5_import_package.md#force-greet-scene-retire. CASE (the one authorized edit):
+  the tail now waits for the beat (`until 900 TES4DialogueOpen == 1`), hears the line (`wait 30`),
+  `bye if open`, then requires the quiet; the greeter's AI walk is replaced by the player joining
+  the companion (`player.moveto ElidorREF` -- with the player at his side the beat opens on the
+  first poll, temp/fg_stuck/aii_prox.out), per the user's rule "a stalled walk is not a quest bug --
+  shorten or replace it".
+- VERIFICATION 12-03 (instance 1; import 35,439 records 0 errors; scripts Oblivion 16901/16901,
+  FalloutNV 18418/18418; **Nehrim not buildable on this machine -- until the user runs
+  `python convert.py -f Nehrim.esm --scripts-only` elsewhere, Nehrim's compiled scripts are stale
+  relative to the tree** (static scripts changed again)). Drift vs the pre-fix baseline: GLOB +129
+  -0 ~0, PACK +0 -0 ~129, QUST +1 (the watcher quest `0137F3FF`), **0 moved / 0 gone**; vs the A-i
+  build: QUST +1, 78 groups byte-identical, 0 moved / 0 gone. One run per line:
+  - gate, chain fgc06_contract..fgc06_clear x3 (rcscene): 2/3 -- run1 PASS (Well done 842), run2
+    FAIL no-arrival (greets current 1,561 u out, no scene fired), run3 PASS (Well done 859).
+  - gate, rcscene2 x3: 2/3 -- run1 PASS (Well done 866), run2 PASS but the line raced `bye` (menu
+    opens ~4 ticks before the line; `wait 30` added to the tail), run3 FAIL no-arrival (Elidor/Brag
+    displaced to engine type-36 MovementBlocked, 1,457-1,552 u).
+  - gate, rcscene3 x3 on the wait-30 tail: **3/3** -- Well done 854, Well done 886, Brag's own
+    stage-40 line "That was some good goblin bashing" 855 (INFO 0002887B GetIsID Brag, stage 40).
+  - gate, rcscene4 x3: 1/3 -- run1 PASS (Brag 887), runs 2-3 FAIL no-arrival (all three greets
+    current at fail, scene never fired = pre-existing stall, not the fix).
+  - gate, rcscene5 x3 on the placement tail: **3/3** -- Brag 771, Rienna "Well, they're all taken
+    care of now..." 790 (INFO on topic 000000C8, GetIsID Rienna), Brag 755; quiet tails. THE GATE.
+  - mechanism probes: latch_trace3 (A-i latch 0 with the conversation open = the latent finding),
+    aii_watch/aii_keep/aii_hold/aii_walk (discrimination; watcher live: "Registered for update
+    every 0.50 seconds"), aii_snap3 (all three latches 1000000, pool Slot9 cleared = scene retire
+    live), aii_near/aii_prox (proximity opens the beat on the first poll).
+  - neighbors: fgc06_contract/rienna/weapons PASS in all five chains; fgc06_report 1/1 (+ checkpoint
+    refresh from the healthy clear save); report_probe 2/2 from mwtest_fgc06_clear.
+  - chain_dirty x4: runs 2-4 6/6 clean Stopped @100 vars goblinsdead 10 / gaveweapon 2; run 1 took
+    the authored casualties branch (Burz's 00027F85 line -> stage 110; a fighter fell to goblins
+    before the console kills) -- the file's `until ... GetStageDone 100` reports that run FAIL;
+    distribution pre-approved as pass, case left as-is (no edits authorized beyond fgc06_clear).
+  - resurrection x2: run 1 core-held but vars read 0/0 from the stale 11-30 fgc06_report save (the
+    corruption-era file named at run 6); after refreshing that checkpoint with `--checkpoints --from
+    fgc06_report --to fgc06_report`, run 2 PASS 1/1 (Stopped @100, vars intact).
+  - baurus_speech x3: **3/3**, the 87 re-greet heard every run ("We've failed" -> asks -> stage 88)
+    -- its package is not registered at the 86 conversation, so scene retire never touches it.
+  - speaker counts (MEASURED): Elidor 6, Brag 5, Rienna 1 (its INFO sits on topic 000000C8; wander
+    vs the scripted pool arm is not distinguishable post-run), no-arrival 4, unattributed 1 (the
+    raced line). The scripted StartConversation tell has never been observed winning the beat --
+    NEXT FIDELITY QUESTION for the user, not chased in this arc.
+- OPEN (this arc): the ARRIVAL STALL -- greeters pick (their greet packages are current at the fail
+  dump) but stand 1,450-1,560 u out at the kill cluster for the whole 900-tick window, sometimes
+  displaced to the engine's type-36 MovementBlocked package; pre-existing (v4 run2 vacuous, the
+  chain-keep run, aii_hold 3600 ticks). Joins the SI-era open item "actors sinking into ramps/steps
+  at test pace" (si_3b row above); not fixed here -- the case works around it by player placement.
+- OPEN (this arc): the shipped `TES4_PackageDone`/`TES4_ScriptPackageDone` completion latch (~112
+  quest-gated Once Per Day packages) shares the close-before-OnEnd race measured in attempt v1
+  (re-pick at 939 beat the OnEnd); the Once-Per-Day claim is corrected in
+  docs/commentary/tes5_import_package.md#once-per-day-completion-latch.
+- mq16 verification chain (sewers_tutorial_ends -> mq16_dragonfires, --checkpoints), one row per
+  attempt: attempt 1 passed 33 cases sewers..mq06_take_xarxes (incl. mq05_sewer_plan), then FAIL
+  mq06_return_martin in-session (stage 70 = `player.IsInInterior == 0`; the in-session moveto landed
+  the player indoors with Jauffre mid-walk); probe from the same checkpoint PASS (stage 70 first
+  poll); attempt 2 resumed and passed mq06_return_martin then 28 more -- mq07 x4, mq08 x5, mq10 x5,
+  mq09 x6, mq12 x4, mq13_countess/war_council/to_the_field; attempt 3 FAIL mq13_battle twice (46,
+  then 41 with Martin's speeches played and gate*Grunt 2/2, convDone 0, plus an engine read
+  exception C0000005 in the fail dump) = the KNOWN pile-up open item (31f; "blocks clean full runs
+  more often than not"), not this fix -- mq14/mq15/mq16 NOT REACHED this arc.
+- CROSS-BEAT LATCH (MEASURED -- census refinement): `MQ06JauffreWaitForPlayer`'s latch reads
+  1000000 in the take_xarxes checkpoint although its own conversation never opened before that save
+  (no Jauffre conversation exists anywhere earlier in the session) -- an earlier registered greet's
+  scene event retired it across beats of the SAME quest. The census claim weakens: same-quest is
+  NOT same-beat, and the scene event is plugin-wide. No verified case failed from it this arc
+  (mq06_return_martin passes from the checkpoint with the latch set; baurus_speech 3/3 with the 87
+  re-greet unregistered-and-firing) -- NEXT DESIGN QUESTION for the user: narrow the scene event
+  (quest-scoping does NOT separate these two; options are a registration-time window or accepting
+  late siblings).
 
 ## Item-drop escort spot checks (11-30) -- RESOLVED: PSDT duration-0 window fix (cause + before/after below)
 - Case temp/fg_quest_probe/zz_escort_spot.tes4test (3 cases from mwtest_fgc06_report):
@@ -1010,13 +1095,15 @@ there is the CASE or the HARNESS first; from SE03 on, treat a failure as a likel
   in full on this build: fgc01 13/13 (10 then a 3-case resume after the
   known talk-swallow at fg_rats_confront), fgc02 4/4, fgd01+fgd02 12/12,
   fgc03 5/5, fgc07_contract 1/1. fgc07_biene onward still not run.
-- NOTED: fgc06_clear's settle tail now fails with a stuck stage-40
-  force-greet conversation (DialogueMenu held, TES4DialogueOpen 1 for 900
-  ticks; speaker Elidor/Brag on the pool arm `StartConversation Player
-  Greeting` topic 000000C8). A/B with the pre-fix TES4_FGC06Script.pex and
-  then BOTH pre-fix pex as loose overrides fails identically, so the setstage
-  refusal is exonerated; the behavior is pre-existing in this era (fg_12
-  passed the tail once on 11-30). OPEN, not caused by this fix.
+- WAS NOTED here (12-01), FIXED 12-03: fgc06_clear's stuck stage-40 force-greet
+  conversation (DialogueMenu held, TES4DialogueOpen 1 for 900 ticks; speakers
+  Elidor/Brag alternating on the pool arm `StartConversation Player Greeting`
+  topic 000000C8 and the source wander greets). The A/B with the pre-fix
+  TES4_FGC06Script.pex / TES4Polyfill.pex stands as measured: the setstage
+  refusal is exonerated and the behavior predated this arc's era (fg_12 passed
+  the tail once on 11-30). Cause + fix + full verification (fgc06_clear 3/3
+  non-vacuous, batch ledger, drift, blast radius): the FGC06Courier entry above
+  and docs/reference/package_ai_contracts.md#a-force-greet-must-be-able-to-retire.
 - Side lesson (still true): the report line's result lands late -- a 300-tick
   until fails while 900 passes (run 6's case correctly used 900). No case
   changes were made to get past the corruption.

@@ -70,6 +70,9 @@ python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --inst
 - `--checkpoints` saves `mwtest_<case>` after each pass; `--from X` loads the save
   of the case before X; `--from X --to X` runs only X. `repeat_case` never writes
   checkpoints: refresh a stale one with `mwtest --checkpoints --from X --to X`.
+  **Refresh only the span a fix touches** (those `--from X --to X` runs), never a
+  whole lineage: a corrupt 0200 checkpoint cost regeneration of 0200 through 0400
+  where one span refresh would have done.
 - `--keep` leaves the game running afterwards (for `shot` and console probes).
 - 🛑 **A kept game is adjusted through the bridge, never by editing the case and relaunching.**
   Camera, pose, items, anything else to set up before a `shot`:
@@ -78,6 +81,12 @@ python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --inst
   [Details](../../../docs/commentary/headless_testing.md#adjusting-a-kept-game).
 - A run takes minutes (the whole Morrowind main quest < 10 min); `--timeout` is
   only a hang cap. A quiet runtime log for 180 s ends the run as "GAME HUNG".
+- 🛑 **A multi-run batch gets a 30-second smoke check first.** Fresh build:
+  `smoke`. A batch that resumes: load the batch's resume save once (its first
+  case alone, `--from X --to X --stop-on-fail`) and confirm the game survives
+  the load, only then launch the full batch. A save-load crash caught in the
+  probe costs one attempt; caught mid-batch it cost 4 attempts and 45 minutes
+  (2026-12-03).
 - 🛑 **Never start a run without a fallback timer.** Every background run gets
   `--stop-on-fail` and a watch that wakes you: a Monitor (or ScheduleWakeup) set
   to about twice the run's expected time (cases x ~10 s; a quest folder ~5 min),
@@ -88,7 +97,8 @@ python -m tools.live.repeat_case --cases <folder> --case <case> --times 3 --inst
   Watch: `Monitor` on `python tools/validate/safe_run.py python
   tools/live/watch_lane.py <run .out> <instance> 180` -- it prints
   each case result, `STALLED` after 180 s with no result (a busy log counts), and
-  exits on the run's totals. Monitor timeout = 2x the expected run time.
+  exits on the run's totals (a run that prints none within 2x the stall after the
+  last result is dead: the watch ends there). Monitor timeout = 2x the expected run time.
 - Keep the next 2-3 quests' cases drafted, so a pass runs straight on.
 
 ## Writing a case

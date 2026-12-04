@@ -218,6 +218,54 @@ Guarded by `tests/test_dialog.py::TestForceGreetOncePerDay` — one test that th
 force greet keeps the latch, one that ordinary quest-gated packages still lose
 it (the Renault fix must survive).
 
+**Scene retire (shipped 2026-12-03): a source-unflagged force greet fires once
+and retires permanently once a conversation of the beat opens.** MEASURED: one
+beat can queue several greets -- FGC06Courier's three Find-to-player packages
+all gate on `goblinsdead >= 10` (export PACK 000292CB/CC/D0, identical
+conditions), and FGC06Script adds `RiennaRef.StartConversation Player Greeting`
+on top. After the player closes the first conversation, the gate release
+re-picked the next still-valid greet and it sat open forever -- that is the
+fgc06_clear loop. Shipped mechanism, static scripts plus one quest:
+
+- `TES4_ForceGreetHold` (the source greet's OnBegin fragment) registers for
+  `TES4GreetOpen` and `TES4GreetFired`. The listener whose own actor is in
+  dialogue latches its `TES4PackDone_*` global to 1000000 and broadcasts the
+  scene; the `TES4GreetFired` handler latches with NO actor filter, so every
+  registered greet retires the moment one conversation opens.
+- `TES4_ForceGreetDone` (the pool arm) clears its alias slot on the same event,
+  but only while its own actor is NOT in dialogue -- a mid-conversation scene
+  never pulls the speaker's own package out from under it, and its OnEnd keeps
+  the normal retire.
+- `TES4GreetOpenWatch` (start-enabled quest, attached script
+  `TES4_GreetOpenWatch`, 0.5 s poll on `TES4DialogueOpen`) raises
+  `TES4GreetOpen` on the gate's rising edge and re-broadcasts `TES4GreetFired`
+  for 30 s after any latch, tagged `asArg="watch"` so its own receipt cannot
+  extend the window -- a sibling that picks late at the gate release still
+  retires before it can walk.
+
+No wait may appear anywhere in this path: latents die with the package-pick
+stack (three-way MEASURED evidence in
+[tes5_import_package.md](../commentary/tes5_import_package.md#force-greet-scene-retire)).
+Live proof: all three FGC06 latches read 1000000 with the pool slot cleared
+(temp/fg_stuck/aii_snap3), and fgc06_clear passed 3/3 non-vacuous with quiet
+tails (temp/fg_stuck/rcscene5_batch.out).
+
+Alternatives if the permanent per-beat retire is vetoed: retire per package
+(each greet may fire once, sequentially -- a late sibling then still opens one
+conversation after the player's `bye`), or a daily cadence instead of permanent
+retirement (MEASURED day rate at test pace 0.35 day/min: GameDaysPassed 9.25
+-> 9.60 over 60 s, ~171 s per game day).
+
+Harm census (MEASURED, temp/fg_stuck/scene_census.py): 136 source-unflagged
+force greets in Oblivion.esm, 26 shared-gate groups covering 77 of them; every
+shared gate is its OWN source quest's gate (FGC06Courier's trio shares the
+quest's global; SE10/SE06/MQ15/MQ04/MS48/CharacterGen group under their own
+quest), so no two UNRELATED greets can register at the same beat and the
+cross-quest harm stays THEORETICAL -- same-quest multi-greet beats are scenes
+like FGC06, whose retirement together is the intent. FalloutNV.esm: 11 greets,
+one shared gate (VHDLegionBattle pair). Nehrim's export is not on this machine;
+count pending its build host.
+
 ### <a id="force-greet-pkdt"></a>Force greet PKDT: vanilla's speed and interrupts, the source's flags
 
 A converted force greet takes vanilla's speed 2 (run) and interrupt flags

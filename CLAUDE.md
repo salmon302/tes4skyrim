@@ -78,15 +78,17 @@ These protect things that are hard or impossible to get back.
   tool until the whole run worklog that session was using has been Read** (it tracks the lines covered):
   [mwscript_full_runs.md](docs/audits/mwscript_full_runs.md) for Morrowind-format runs,
   [oblivion_quest_runs.md](docs/audits/oblivion_quest_runs.md) for TES4 runs. A session that never read or
-  edited a worklog is not locked. Update a quest's entry in place. **Past ~1200
+  edited a worklog is not locked. A subagent works only the quest entry embedded
+  in its dispatch prompt, never the whole worklog. Update a quest's entry in place. **Past ~1200
   lines, compact it before adding more:** one ledger line per run, ~10 lines per
   quest entry (status, proven cause, fix, failed attempts); move superseded detail
   to the next `docs/audits/<worklog>_archive_<n>.md`, never delete it.
 
 - Spawn subagents only when it clearly saves cost: focused or repetitive work a
-  smaller model can do from a complete prompt. Rarely more than 3. Haiku for
-  mechanical work (search, reading files, simple bulk edits), Sonnet for anything
-  needing judgment; always medium effort, never inheriting the parent model.
+  smaller model can do from a complete prompt. Rarely more than 3, and fewer
+  when credits are thin (a lane that dies on the credit pre-check is a wasted
+  dispatch). `flash` for mechanical work (search, reading files, simple bulk
+  edits), `pro` for anything needing judgment.
 
 - 🛑 **A question asked mid-task: answer it directly, then end the turn.**
 - **"Diagnose" means report the cause and proposed fix, then wait.** Propose
@@ -272,7 +274,11 @@ comes from what actually solved 46 recent bugs
    and CS wiki (`references/cs_wiki`), then UESP via
    `python tools/misc/uesp_lookup.py`. Never WebSearch or WebFetch UESP or the CK
    wiki (they 403); an empty result means fix the query. Wikis describe; they are
-   sometimes wrong. Last, a web search for other authoritative sources.
+   sometimes wrong. This checkout has no `references/` at all: UESP still answers
+   through `tools/misc/uesp_lookup.py`, which falls back to the in-repo dump
+   `docs/reference/uespwiki-2026-11-22-current.xml.bz2`; xEdit and the CS wiki
+   are not yet re-sourced, so settle those from the export dumps and disassembly
+   before spending a session on remote fetches. Last, a web search for other authoritative sources.
 8. **Project docs and memory are leads, not evidence.** In the census they were
    wrong about twice as often as they helped. Check a claim against code or data
    before repeating it, and fix the doc when it's wrong.
@@ -331,6 +337,10 @@ comes from what actually solved 46 recent bugs
   ([archive-only output](docs/commentary/asset_convert_bsa.md#archive-only-output)).
 - **Don't start a build until you're sure the fix is correct:** edits finished,
   targeted tests passed, your own diff re-read.
+- **Batch every fix awaiting in-game confirmation into one import window**: one
+  `--import-only` per batch of fixes (about 4-5 minutes warm), never one per fix;
+  land a schedule fix together with its navmesh regeneration and scripts with
+  their import, and split only to isolate a suspected regression.
 - <a id="build-every-file"></a>**Build every stage your changes touch before
   reporting back**, into `output/`, so the user can launch the game immediately:
 
@@ -434,6 +444,10 @@ comes from what actually solved 46 recent bugs
   censuses whose answer ships as a constant, and anything naming one
   plugin/mesh/creature are one-offs — finding to `docs/`, script to `temp/`.
   `tools/` scripts take arguments and produce general output.
+  **`temp/` is disposable and gets cleaned between sessions**: anything you will
+  run again on new input is a tool even when it names one game (a case checker,
+  an ask-chain check) and belongs in `tools/`, registered in `python_tools.md`,
+  or it gets recreated at the same cost (oblivion_case_check.py already was).
 
 ### Performance and memory
 
