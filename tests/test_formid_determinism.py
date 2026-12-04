@@ -9,6 +9,7 @@ ORDER of the output, which must still be reproducible byte for byte.
 
 import ast
 import os
+import struct
 
 import pytest
 
@@ -210,6 +211,44 @@ def test_derived_ids_do_not_depend_on_allocation_ORDER():
     assert first == second, (
         'derived ids shifted when allocation order changed or a new site was '
         'added — this is FormID drift, and it breaks every existing save')
+
+
+def test_deferred_derivation_never_moves_a_previously_derived_id():
+    """defer_derivation allocates last, so a colliding late key rehashes itself.
+
+    A generator addition that must never renumber anything uses this path; the
+    end-to-end guard for everything else is the drift gate (esm_diff against the
+    shipped output). The residual class (a non-deferred key inside an existing
+    site's allocation window) stays behind that gate.
+    See: docs/plans/formid_stability.md
+    """
+    from tes5_import.base.writer import PluginWriter
+
+    reserve = {(1 << 24) | (0x00100000 + i) for i in range(64)}
+
+    seed = PluginWriter(masters=['Skyrim.esm'], is_esm=True)
+    seed.reserve_source_ids(set(reserve))
+    target = seed.derive_formid('GLOB', 'late-key')
+
+    w = PluginWriter(masters=['Skyrim.esm'], is_esm=True)
+    w.reserve_source_ids(set(reserve) | {target})
+    before = {k: w.derive_formid('OTFT', k) for k in range(40)}
+
+    marker = w.defer_derivation(
+        'GLOB', 'late-key', lambda fid: b'GLOB' + bytes(8) + struct.pack('<I', fid),
+        pack_fid=0x42)
+    m = struct.pack('<I', marker)
+    w.add_record('PACK', b'PACK' + bytes(8) + struct.pack('<I', (1 << 24) | 0x42) + m + m)
+    w._flush_deferred()
+
+    after = {k: w.derive_formid('OTFT', k) for k in range(40)}
+    assert after == before, 'deferred allocation moved a previously derived id'
+    patched = w.records_of('PACK')[0]
+    assert m not in patched, 'marker embed survived the flush'
+    fid = struct.unpack_from('<I', patched, 16)[0]
+    assert fid != target, 'the colliding key was not rehashed away from its probe slot'
+    glob = w.records_of('GLOB')
+    assert len(glob) == 1 and struct.unpack_from('<I', glob[0], 12)[0] == fid
 
 
 def test_an_added_vanilla_master_moves_no_derived_id():

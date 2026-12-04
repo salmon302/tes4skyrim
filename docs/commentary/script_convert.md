@@ -3310,7 +3310,7 @@ the authored casualties path (Rienna died, INFO 00027F85 set 110 and stopped
 the quest, variables intact, no corruption). report_probe passed 2 of 2 from
 the healthy fgc06_clear checkpoint; `fgc07_contract` passed 1 of 1 with Burz
 answering 00009218; and a re-ask of "Contract" on the completed quest
-(temp/fgc06_state/resurrection.tes4test) left FGC06Courier
+(tes_runtime/tes/testdata/quests/oblivion_guilds/zz_resurrection.tes4test) left FGC06Courier
 `Stopped @100, goblinsdead 10, gaveweapon 2`.
 
 ## ResetInterior sends moved-in references home (2026-09-24, confirmed in game)

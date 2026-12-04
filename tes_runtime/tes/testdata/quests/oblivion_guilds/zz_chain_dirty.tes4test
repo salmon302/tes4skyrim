@@ -1,0 +1,126 @@
+# Q3 repro attempt: fg_6's exact context (11-30 16:38 session) -- the whole
+# fgc06 chain in ONE session from the rats save, with fgc06_clear in its
+# PRE-fix form (no settle tail: its boundary save failed with a conversation
+# open in fg_6 and the chain continued in-session), and probes through the
+# report. Case names are fresh (probe_*) so no existing checkpoint is touched.
+
+case probe_contract
+run
+player.moveto BurzGroKhashRef1
+approach BurzGroKhashRef1
+talk BurzGroKhashRef1
+wait 60
+ask "Contract"
+until 900 GetStageDone FGC06Courier 10
+bye if open
+end
+
+case probe_rienna
+run
+coc DesolateMine
+approach RiennaREF
+talk RiennaREF
+wait 60
+ask "Weapons Shipment"
+until 900 GetStageDone FGC06Courier 20
+bye if open
+end
+
+case probe_weapons
+run
+player.moveto ElidorREF
+approach ElidorREF
+talk ElidorREF
+wait 60
+ask "Weapons Shipment"
+ask "Give sword."
+until 300 ElidorREF.IsTalking == 0
+bye if open
+run
+player.moveto BragGroBhargREF
+approach BragGroBhargREF
+talk BragGroBhargREF
+wait 60
+ask "Weapons Shipment"
+ask "Give hammer."
+until 900 GetStageDone FGC06Courier 30
+bye if open
+end
+
+# fg_6's pre-fix clear: kills, then straight to the boundary (Rienna's
+# stage-40 greeting is likely open at the save attempt -- as fg_6 had it).
+case probe_clear_dirty
+run
+coc DesolateMine
+probe RiennaREF
+00048F41.kill
+00048F43.kill
+00048F44.kill
+00048F45.kill
+000288A4.kill
+000288A5.kill
+000288A6.kill
+000288A7.kill
+000288A8.kill
+000027D9.kill
+until 3600 GetStageDone FGC06Courier 40
+run
+sqv FGC06Courier
+expect FGC06Courier.goblinsdead >= 0
+end
+
+case probe_report_dirty
+run
+sqv FGC06Courier
+probe BurzGroKhashRef1
+player.moveto BurzGroKhashRef1
+approach BurzGroKhashRef1
+talk BurzGroKhashRef1
+wait 60
+ask "Contract"
+until 900 GetStageDone FGC06Courier 100
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+bye if open
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 300
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 750
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 1300
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+end
+
+case probe_after_dirty
+run
+probe BurzGroKhashRef1
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 750
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+end

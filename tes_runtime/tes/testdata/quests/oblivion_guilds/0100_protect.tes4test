@@ -1,0 +1,98 @@
+# FGC02Protect "The Unfortunate Shopkeeper" (export/Oblivion.esm).
+#
+# Chain, measured from the export:
+#  - FGC01Rats stage 110 starts FGC02Protect (verified 11-30).
+#  - Azzan's Contract line INFO 00035729 (FGC01Rats >= 100, FGC02Protect == 0,
+#    GetFactionRank FightersGuild >= 1, FGFacRep >= 2) adds topic "Norbert
+#    Lelles". The rank gate means the player must ask for Advancement first
+#    (INFO 00033567, rank == 0 && FGFacRep >= 2, sets rank 1). At rank 0 the
+#    contract line 00036640 ("at least an Apprentice") would speak instead and
+#    adds nothing.
+#  - INFO 000356BC on "Norbert Lelles" (Azzan, FGC02Protect == 0) sets stage 10
+#    and AddTopics "Break-ins".
+#  - INFO 0003573F on "Break-ins" (Norbert, stage == 10) sets stage 20, runs
+#    evaluatepackage on the three thieves and evp on Norbert; stage 20's result
+#    enables AenvirREF (Storn / Dranas are its enable children).
+#  - The thieves spawn disabled in Tamriel cell (0,0) west of Anvil and walk
+#    the Find package FGC02ThievesNight (target FGC02ThiefMarker in the store,
+#    stage == 20 && GameHour <= 4 || >= 22) into Lelles' Quality Merchandise;
+#    FGC02Thief gives them Aggression 100 once FGC02Script.crimetime (stage 20
+#    and hour 23-04). Each carries LellesKey (store door XLOC 60).
+#  - FGC02Script sets stage 30 at ThievesDead == 3 (FGC02Thief OnDeath).
+#  - Norbert's package FGC02LellesSleep (Sandbox at XMarkerTheFloatingBowl
+#    r1000, stage >= 20 && < 100) parks him at the Flowing Bowl for the rest
+#    of the quest; his answer INFO 000356B5 (stage == 30) sets 100.
+
+# Azzan offers the contract: advancement, then the contract line, then the
+# quest topic. One conversation, no boundary near the greeting. Measured:
+# clicking Advancement the tick the greeting starts can lose the click (run
+# 3), and clicking Contract before the promotion's SetFactionRank runs at the
+# line's end picks the rank-0 line 00036640, which adds nothing (run 4), so
+# the case waits out the greeting, hears the promotion, and waits for his
+# speech to end before asking again.
+case fgc02_contract
+run
+player.moveto AzzanREF
+approach AzzanREF
+talk AzzanREF
+wait 60
+ask "Advancement"
+hear 600 AzzanREF promote you to Apprentice
+until 300 AzzanREF.IsTalking == 0
+wait 30
+ask "Contract"
+ask "Norbert Lelles"
+until 900 GetStageDone FGC02Protect 10
+bye if open
+end
+
+# Norbert explains the break-ins. He keeps shop hours 8-12 at stage 10, so the
+# player comes in the morning; the answer's result runs after its last line.
+case fgc02_breakins
+run
+set gamehour to 9
+player.moveto NorbertLellesREF
+approach NorbertLellesREF
+talk NorbertLellesREF
+ask "Break-ins"
+until 900 GetStageDone FGC02Protect 20
+bye if open
+end
+
+# The night watch: the journal says stay in the store overnight. The player
+# waits at 23:00 until the three thieves are inside, then kills them as they
+# attack; FGC02Script sets 30 at ThievesDead == 3. probe lines feed the
+# failure snapshot with the quest NPCs and the marker they walk to.
+case fgc02_night_watch
+run
+probe AenvirREF
+probe StorntheBurlyREF
+probe DranasLeranoREF
+probe FGC02ThiefMarker
+probe NorbertLellesREF
+coc AnvilLellesQualityMerchandise
+set gamehour to 23
+until 3600 AenvirREF.GetInCell AnvilLellesQualityMerchandise == 1
+until 3600 StorntheBurlyREF.GetInCell AnvilLellesQualityMerchandise == 1
+until 3600 DranasLeranoREF.GetInCell AnvilLellesQualityMerchandise == 1
+defend
+run
+AenvirREF.kill
+StorntheBurlyREF.kill
+DranasLeranoREF.kill
+until 3600 GetStageDone FGC02Protect 30
+end
+
+# Report back: Norbert is at the Flowing Bowl (FGC02LellesSleep, stages
+# 20..99); come at 9 so he is awake, then his stage-30 answer sets 100 and
+# completes FGC02Protect.
+case fgc02_report
+run
+set gamehour to 9
+player.moveto NorbertLellesREF
+approach NorbertLellesREF
+talk NorbertLellesREF
+ask "Break-ins"
+until 900 GetStageDone FGC02Protect 100
+bye if open
+end

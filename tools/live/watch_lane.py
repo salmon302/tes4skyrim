@@ -3,7 +3,8 @@
     python tools/validate/safe_run.py python tools/live/watch_lane.py <run .out> <instance> [stall seconds]
 
 A stall is no new `test: PASS/FAIL` line in the instance's runtime log (Morrowind or TES4) for that long;
-a busy log with no case progress counts. The run ends when the .out file prints its `N passed, ...` totals.
+a busy log with no case progress counts. The run ends when the .out file prints its `N passed, ...` totals;
+a run that prints none within 2x the stall after the last result is dead, and the watch ends there too.
 Meant to run under Monitor, with the Monitor timeout at twice the run's expected time.
 See: docs/commentary/headless_testing.md#parallel-instances
 """
@@ -57,8 +58,12 @@ def main() -> None:
             for line in filter(RESULT.search, text.splitlines()):
                 print(line[:200], flush=True)
                 progress, warned = time.time(), False
-        if time.time() - progress > stall and not warned:
-            print('STALLED: no case result for %d s -- read the log and act' % (time.time() - progress), flush=True)
+        idle = time.time() - progress
+        if idle > 2 * stall:
+            print('WATCH END: no case result for %d s and no totals -- the run is dead' % idle, flush=True)
+            return
+        if idle > stall and not warned:
+            print('STALLED: no case result for %d s -- read the log and act' % idle, flush=True)
             warned = True
         time.sleep(5)
 

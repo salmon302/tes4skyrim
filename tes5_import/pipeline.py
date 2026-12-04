@@ -90,6 +90,7 @@ from .base.owned_records import (
     create_runtime_formlists,
     create_dialogue_open_global,
     create_fall_damage_spell,
+    create_greet_open_watch,
     create_force_combat_factions,
     create_message_menu_records,
     create_missing_globals,
@@ -466,6 +467,8 @@ def _prescan_menu_records(by_type: dict, writer, _SC, _step_done, export_dir: st
     WELL_KNOWN_PROPERTIES.update(create_destroyed_formlist(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_runtime_formlists(writer, master_index))
     WELL_KNOWN_PROPERTIES.update(create_dialogue_open_global(writer, master_index))
+    if not is_tes3_export(export_dir):
+        create_greet_open_watch(writer, master_index)
     _step_done('chargen menu MESGs')
     return chargen_plan
 

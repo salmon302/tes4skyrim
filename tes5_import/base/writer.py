@@ -65,6 +65,10 @@ _RUNTIME_HEADROOM = 0x100000
 # existing save, so the version is what documents that it was intended.
 FORMID_SCHEME_VERSION = 1
 
+#: High byte of the MARKER a deferred derivation embeds where its FormID will
+#: eventually go; flush_replacements() rewrites each marker once the id exists.
+_DEFERRED_MARKER = 0x5A000000
+
 RECORD_HEADER_SIZE = REC_HDR
 GROUP_HEADER_SIZE = GRP_HDR
 SUBRECORD_HEADER_SIZE = SUB_HDR
@@ -826,6 +830,7 @@ class PluginWriter:
         self._derived_span = DERIVED_ID_SPAN
         self._derive_collisions = 0
         self._derive_max_probe = 0
+        self._deferred = []        # (site, key, build, marker, converting window)
 
     @property
     def next_object_id(self):
@@ -893,8 +898,12 @@ class PluginWriter:
         `site` names the kind of generated record ('OTFT', 'ARMA', ...) and
         `key` identifies what it was generated FROM — normally the source TES4
         FormID, which is authored data that never moves. Same source record +
-        same site => same id, on every machine, in every build, regardless of
-        what else changed.
+        same site => same id, on every machine, in every build. A key ADDED
+        later inside an existing allocation window can collide with one of
+        those ids and push it through the rehash, so additions that must never
+        move anything go through defer_derivation; the end-to-end guard is the
+        drift gate (esm_diff against the shipped output).
+        See: docs/plans/formid_stability.md#the-class-defect
 
         The key MUST be authored data (a source FormID, an EditorID from the
         export). Never a value our own conversion computes — a merged mesh
@@ -941,6 +950,51 @@ class PluginWriter:
         return {'derived': len(self._derived),
                 'collisions': self._derive_collisions,
                 'max_probe': self._derive_max_probe}
+
+    def defer_derivation(self, site: str, key, build, pack_fid: int) -> int:
+        """Queue one generated record whose id must be allocated LAST; returns its embed MARKER.
+
+        `build(fid)` returns the record's bytes once the id exists. The queue flushes first in
+        write(), after every other derivation has taken its slots, so a colliding queued key
+        rehashes ITSELF and can never displace an already-derived record. `pack_fid` is this
+        plugin's own source PACK id: the marker goes into that record's VMAD property and
+        condition slot, and the flush rewrites those two embeds to the real id.
+        See: docs/plans/formid_stability.md
+        """
+        with self._lock:
+            marker = _DEFERRED_MARKER | (len(self._deferred) + 1)
+            self._deferred.append((site, key, build, marker, self._converting, pack_fid))
+            return marker
+
+    def _flush_deferred(self) -> int:
+        """Allocate every deferred key, rewrite its two marker embeds, add its records; runs first in write()."""
+        with self._lock:
+            pending, self._deferred = self._deferred, []
+        if not pending:
+            return 0
+        packs = self._top_groups.get('PACK') or []
+        for site, key, build, marker, window, pack_fid in pending:
+            embed = struct.pack('<I', marker)
+            fid = self.derive_formid(site, key)
+            want = (self.own_index << 24) | (pack_fid & 0x00FFFFFF)
+            patched = False
+            for i, blob in enumerate(packs):
+                if len(blob) < 16 or struct.unpack_from('<I', blob, 12)[0] != want:
+                    continue
+                count = blob.count(embed)
+                if count != 2:
+                    raise RuntimeError(
+                        f'deferred {site}/{key!r}: PACK {want:08X} holds {count} marker embeds, expected 2')
+                packs[i] = blob.replace(embed, struct.pack('<I', fid))
+                patched = True
+            if not patched:
+                raise RuntimeError(f'deferred {site}/{key!r}: PACK {want:08X} not found to patch')
+            prev, self._converting = self._converting, window
+            try:
+                self.add_record('GLOB', build(fid))
+            finally:
+                self._converting = prev
+        return len(pending)
 
     def _high_water_id(self) -> int:
         """HEDR next-object-id: above every id this file uses.
@@ -1051,6 +1105,7 @@ class PluginWriter:
         existing plugin.  On success, the .tmp is renamed to the final path.
         """
         import os
+        self._flush_deferred()
         tmp_path = filepath + '.tmp'
 
         # Assemble the top-level group bodies first so the header's HEDR record

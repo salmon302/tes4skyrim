@@ -1,0 +1,175 @@
+# The player leaves the sewers, visits Azzan, and joins the Fighters Guild.
+case fg_join_anvil
+run
+player.moveto AzzanREF
+approach AzzanREF
+talk AzzanREF
+ask "Join the Fighters Guild"
+ask "Yes. Sign me up."
+until 900 GetStageDone FGD00JoinFG 100
+bye if open
+end
+
+# Azzan offers the rat contract to a newly joined associate.
+case fg_rats_contract
+talk AzzanREF
+ask "Contract"
+ask "Rats"
+until 900 GetStageDone FGC01Rats 10
+bye if open
+end
+
+# Arvena explains what is happening in her basement.
+case fg_rats_arvena
+run
+player.moveto ArvenaThelasRef
+approach ArvenaThelasRef
+talk ArvenaThelasRef
+ask "Rats"
+until 900 GetStageDone FGC01Rats 20
+bye if open
+end
+
+case fg_rats_basement_lion
+run
+coc AnvilArvenaThelasBasement
+FGC01LionREF1b.kill
+until 900 GetStageDone FGC01Rats 30
+end
+
+case fg_rats_report_lion
+run
+player.moveto ArvenaThelasRef
+approach ArvenaThelasRef
+talk ArvenaThelasRef
+ask "It was a mountain lion."
+until 900 GetStageDone FGC01Rats 40
+bye if open
+end
+
+case fg_rats_pinarus
+run
+player.moveto PinarusInventiusRef
+approach PinarusInventiusRef
+talk PinarusInventiusRef
+ask "Mountain Lions"
+until 900 GetStageDone FGC01Rats 50
+bye if open
+end
+
+# The hunt: Pinarus leads out of Anvil to the lions west of the city.
+# Three measured traps, from runs crash15-crash20 and the live probes:
+#  1. follow BEFORE approach: the checkpoint loads the player in an interior and
+#     Pinarus outside in AnvilWorld; his escort waits for the player, so he never
+#     moves and follow never builds a trail (deadlock). Approach alone then turns
+#     into a chase -- the escort starts walking the moment the player lands, each
+#     MoveTo lands 80 ahead of where he was, and the runner gives up after 10
+#     moves (run crash21). Follow's trail placement keeps the player within reach
+#     between landings (run crash18), so follow starts first, then approach
+#     teleports the player out of the interior.
+#  2. The city gate (00006B98, AnvilWorld -> Tamriel) is a worldspace boundary:
+#     follow keeps the player slacked BEHIND him, on the AnvilWorld side of the
+#     door, while he stands at the arrival point in Tamriel 57 units away. The
+#     escort waits for the player to come through. Stop follow, take the door
+#     yourself (the same activate that fixed it live), then resume.
+#  3. The escort's own completion radius is 1000 (PLDT on FGC01CatHuntMarker),
+#     so < 1000 from the lions is where he stops by design.
+case fg_rats_hunt
+follow PinarusInventiusRef
+approach PinarusInventiusRef
+until 3600 PinarusInventiusRef.GetInWorldspace 0000003C == 1
+follow
+activate 00006B98
+until 600 player.GetInWorldspace 0000003C == 1
+follow PinarusInventiusRef
+until 3600 PinarusInventiusRef.GetDistance FGC01LionREF2 < 1000
+run
+FGC01LionREF2.kill
+FGC01LionREF3.kill
+FGC01LionREF4.kill
+FGC01LionREF5.kill
+until 3600 GetStageDone FGC01Rats 55
+follow
+bye if open
+end
+
+# Arvena does not buy it: INFO 00036624 (stage == 55) answers the Mountain Lions
+# topic, enables FGC01LionREF6b in the basement and sets 60.
+case fg_rats_report_hunt
+run
+player.moveto ArvenaThelasRef
+approach ArvenaThelasRef
+talk ArvenaThelasRef
+ask "Mountain Lions"
+until 900 GetStageDone FGC01Rats 60
+bye if open
+end
+
+# The second basement lion: stage 60's result enabled it (REF6b, same cell as the
+# first one the case killed); FGC01MountainLion3Script's OnDeath sets 65.
+case fg_rats_lion2
+run
+coc AnvilArvenaThelasBasement
+FGC01LionREF6b.kill
+until 900 GetStageDone FGC01Rats 65
+end
+
+# Arvena names Quill-Weave: INFO 00036637 (stage == 65) sets 70 and hands
+# QuillWeaveREF 5 venison for her meat run.
+case fg_rats_quill_suspect
+run
+player.moveto ArvenaThelasRef
+approach ArvenaThelasRef
+talk ArvenaThelasRef
+ask "Quill-Weave"
+until 900 GetStageDone FGC01Rats 70
+bye if open
+end
+
+# Watch the drop: FGC01QuillweaveMarker (persistent, AnvilWorld behind Arvena's
+# house) is the DropPackage's destination; its OnEnd script sets 80 only when the
+# player is within 2000 with LOS at stage 70, so the player waits AT the marker
+# rather than following her through her house's door (the crash18 door trap).
+# Evening for the journal's "sneaking at night".
+case fg_rats_watch_drop
+run
+set gamehour to 21.5
+player.moveto 00036639
+until 7200 GetStageDone FGC01Rats 80
+end
+
+# Confront: INFO 00036623 (stage == 80) on the Mountain Lions topic sets 90.
+case fg_rats_confront
+run
+player.moveto QuillWeaveRef
+approach QuillWeaveRef
+talk QuillWeaveRef
+ask "Mountain Lions"
+until 900 GetStageDone FGC01Rats 90
+bye if open
+end
+
+# Spare her: INFO 0003663F is a choice under Arvena's greeting (stage == 90);
+# it sets 105 (reward, house closes as public quest space). The confess choice
+# 0003663E sets 100 and ends the quest immediately -- the spare branch runs one
+# more conversation, so this run takes it.
+case fg_rats_spare
+run
+player.moveto ArvenaThelasRef
+approach ArvenaThelasRef
+talk ArvenaThelasRef
+ask "She had nothing to do with it."
+until 900 GetStageDone FGC01Rats 105
+bye if open
+end
+
+# Quill-Weave's thanks: INFO 00036616 greeting at stage 105 sets 110, which
+# completes FGC01Rats and starts FGC02Protect (the next contract).
+case fg_rats_quill_thanks
+run
+player.moveto QuillWeaveRef
+approach QuillWeaveRef
+talk QuillWeaveRef
+until 900 GetStageDone FGC01Rats 110
+bye if open
+end

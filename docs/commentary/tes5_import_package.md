@@ -1288,11 +1288,43 @@ The stage-40 beat of FGC06Courier is ONE authored moment with up to four queued
 greets: the three Find-to-player wander packages (000292CB Elidor / 000292CC
 Rienna / 000292D0 Brag, all `goblinsdead >= 10`) plus FGC06Script's
 `RiennaRef.StartConversation Player Greeting` pool arm. One conversation speaks;
-the rest retire. The mechanism, the semantic and the census live in
+the rest of that beat's queue retires; other beats' greets survive. The
+mechanism, the semantic and the census live in
 docs/reference/package_ai_contracts.md#a-force-greet-must-be-able-to-retire.
 The case tail models the player: wait for the beat (arrival measured +84 to
 >+130 ticks; with the player placed at the greeter's side it opens on the first
 poll, temp/fg_stuck/aii_prox.out), hear the line, `bye`, then require the quiet.
+
+SCOPE, MEASURED (2026-12-03 refinement round; temp/fg_stuck/beat_scope_census.py,
+beat_gates.py, scope_* runs) -- three candidates judged across every measured site:
+
+- Topic: DEAD. All six FGC06 beat-line INFOs (Elidor 00028885/6, Brag 0002887B/C,
+  Rienna 0002886E/F) sit on DIAL 000000C8 -- and so does the MQ06 casualty's
+  greeting INFO 00020073 ("Thank Talos you've returned safely!"). Same topic on
+  both sides; topic cannot separate beat from foreign beat.
+- Registration-time window: REJECTED. Queue registration-to-scene spans run up
+  to ~20 s real (measured chains; the clear case lasts ~20 s end to end), while
+  the MQ06 casualty spanned only 10 s (Jauffre's gate is MQ06 >= 50, set at
+  20:39:55; the kill was Harrow's scene re-broadcast through ~20:40:15) -- a
+  window wide enough for the queue admits the casualty too; worse, a 30 s window
+  rejected a same-beat member (Rienna's engine pick ran later: her latch and
+  pool slot stayed unset in temp/fg_stuck/scope_keep.out).
+- Cell: CHOSEN. The FGC06 queue is one cell (DesolateMine 00028869; all three
+  fighters verified in-cell with GetInCell while the beat was live), the
+  casualty pair is LakeArrius* vs WeynonPriory* -- one signal separates both
+  measured sites. Residual, documented, no measured instance: greeters sharing
+  a cell across beats (the CharacterGen group's four prison-cell greets) -- and
+  even the earlier fully-unscoped build never broke them (chargen checkpoints
+  and baurus_speech 3/3 green all day).
+
+Two holes closed in the same round, both measured by temp/fg_stuck/scope2_keep.out:
+a late-picking sibling can start its greet at the gate release, so retiring now
+also `EvaluatePackage()`s the greet actor (an already-open conversation survives
+the eviction -- menus are not tied to packages); and registration can land well
+after the scene, so the watcher delivers from the first event until 120 s after
+the beat's closing edge (bounded 600 s) and answers a freshly registered greet's
+`TES4GreetSceneAsk` pull on the spot. Delivery is generous on purpose; the cell
+check on the receiver is the only rejection.
 
 MEASURED -- latents do not survive the package-pick stack. Three-way evidence
 from the fgc06 arc attempts: (1) attempt v2 set the latch non-latently inside

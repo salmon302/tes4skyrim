@@ -1,0 +1,82 @@
+# Q2 probe: the tail of fgc06_report from the healthy mwtest_fgc06_clear
+# checkpoint (stage 40, goblinsdead 10, gaveweapon 2). The report steps are
+# temp/fg_quest/0200_courier.tes4test's fgc06_report verbatim; probes read
+# FGC06Courier's block (stage / state / vars) at the judge, through the
+# checkpoint save, and in the next case (after the save). The goal: pin the
+# moment the save lineage shows stage 40 / Running / goblinsdead 0 / 0.
+
+case fgc06_report_probe
+run
+player.moveto BurzGroKhashRef1
+approach BurzGroKhashRef1
+talk BurzGroKhashRef1
+wait 60
+ask "Contract"
+until 900 GetStageDone FGC06Courier 100
+run
+sqv FGC06Courier
+sqv FGInterimConversation
+sqv FGD01Default
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+bye if open
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 300
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 750
+run
+sqv FGC06Courier
+sqv FGInterimConversation
+sqv FGD01Default
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 1300
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+end
+
+# Right after the checkpoint save mwtest_fgc06_report_probe.ess is written,
+# spaced like the first case.
+case fgc06_after_probe
+run
+probe BurzGroKhashRef1
+sqv FGC06Courier
+sqv FGInterimConversation
+sqv FGD01Default
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 300
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 750
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+wait 1300
+run
+sqv FGC06Courier
+sqv FGC03Thieves
+sqv FGC07Heirloom
+expect GetQuestRunning FGC06Courier >= 0
+expect FGC06Courier.goblinsdead >= 0
+expect FGC06Courier.gaveweapon >= 0
+end

@@ -1,0 +1,111 @@
+# FGC03Thieves "Den of Thieves" (export/Oblivion.esm).
+#
+# Chain, measured from the export (quest_brief + temp/fg_quest/infos.py +
+# temp/fg_quest/topic_reveal.py + SCPT.txt):
+#  - FGD02DandD stage 100 starts FGC03Thieves at stage 0 (asserted in-game,
+#    fg_11). Nothing else starts it.
+#  - Both FGC03's and FGC07's Contract answers need player rank >= 3 in
+#    FightersGuild (0002228F, Run On = Target). The save stands at rank 2
+#    (Journeyman) with FGConversations.FGFacRep == 10 (FGC01/02/06 +2 each,
+#    FGD01 stage 100 +2, FGD02 stage 100 +2), which makes INFO 00033563
+#    (rank == 2 && FGFacRep == 10) the Swordsman promotion, so the first case
+#    promotes before asking.
+#  - Azzan's Contract answer INFO 00002E59 (rank >= 3, FGC03Thieves == 0,
+#    FGC02Protect >= 100) AddTopics "Thieves"; his Thieves answer INFO 00002E48
+#    (stage == 0) sets stage 10, which enables CingaerREF (and, through its
+#    enable-parent link, the seven other ACHR in HrotaCave) and starts
+#    FGC03Flagon.
+#  - Stage 20: INFO 00002E5E on "Thieves" (GetDisposition >= 60 -- converted
+#    to GetRelationshipRank >= 0; not Azzan / Maglir / Newheim;
+#    GetInFaction AnvilFaction 00009274; stage == 10) from any Anvil citizen.
+#    PinarusInventiusRef is in AnvilFaction (NPC_.txt Faction[1]).
+#  - Stage 24: Newheim's Thieves answers 00002E51 / 00002E55 (stage 10..20)
+#    + ShowMap HrotaCaveMapMarker. His greeting 00002E4A then adds topic
+#    "Heirloom" (FGC03Flagon chain, NOT drafted here).
+#  - Stage 30: FGC03Script (SCPT) sets 30 at ThievesDead >= 8 while stage is
+#    10..29. All eight ACHR in HrotaCave (cell 00035681) carry script 00002E8D
+#    (FGC03ThiefScript, OnDeath -> ThievesDead +1): CingaerREF 00002E9F and
+#    the seven enable-children 0000342C / 0000342D / 0000342E / 0000342F /
+#    00002E9C / 00002E9D / 00002E9E.
+#  - Report: Azzan's Thieves answer 00035741 (stage == 30) sets 100 (+2
+#    FGFacRep, MaglirREF.evp, FGC03EnemyRespawn.Enable, stops the quest).
+
+# Promotion to Swordsman opens both contract lines (rank >= 3), then Azzan's
+# Contract answer adds the Thieves topic and his Thieves answer sets 10. One
+# conversation; the promotion's SetFactionRank runs at its last line, so the
+# case hears it out (the FGC02 contract pattern, run fg_5).
+case fgc03_promote_contract
+run
+player.moveto AzzanREF
+approach AzzanREF
+talk AzzanREF
+wait 60
+ask "Advancement"
+hear 600 AzzanREF achieved the rank of Swordsman
+until 300 AzzanREF.IsTalking == 0
+wait 30
+ask "Contract"
+ask "Thieves"
+until 900 GetStageDone FGC03Thieves 10
+bye if open
+end
+
+# Stage 20: any Anvil citizen with converted disposition >= 60. The refusal
+# line 00002E5F ("I don't think I know you well enough") took Pinarus in run 13
+# (temp/fg_quest/disp_census.py: Pinarus 47, Mirabelle Monet 67, Marc Gulitte
+# 64, Vigdis 63, Felen Relas 62; Newheim himself is 32, his own line carries
+# no disposition condition).
+case fgc03_lead
+run
+player.moveto MirabelleMonetRef
+approach MirabelleMonetRef
+talk MirabelleMonetRef
+wait 60
+ask "Thieves"
+until 900 GetStageDone FGC03Thieves 20
+bye if open
+end
+
+# Newheim names Hrota Cave (stage 24).
+case fgc03_newheim
+run
+player.moveto NewheimthePortlyRef
+approach NewheimthePortlyRef
+talk NewheimthePortlyRef
+wait 60
+ask "Thieves"
+until 900 GetStageDone FGC03Thieves 24
+bye if open
+end
+
+# Clear the cave: all eight thieves killed by FormID (no EditorIDs except
+# CingaerREF), then FGC03Script sets 30 at ThievesDead >= 8.
+case fgc03_clear
+run
+coc HrotaCave
+probe CingaerREF
+defend
+run
+00002E9F.kill
+0000342C.kill
+0000342D.kill
+0000342E.kill
+0000342F.kill
+00002E9C.kill
+00002E9D.kill
+00002E9E.kill
+until 3600 GetStageDone FGC03Thieves 30
+wait 60
+end
+
+# Azzan pays out (stage 100, the Thieves answer 00035741).
+case fgc03_report
+run
+player.moveto AzzanREF
+approach AzzanREF
+talk AzzanREF
+wait 60
+ask "Thieves"
+until 900 GetStageDone FGC03Thieves 100
+bye if open
+end

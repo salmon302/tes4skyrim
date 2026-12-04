@@ -41,9 +41,10 @@ from concurrent.futures import ProcessPoolExecutor
 from .registry import IMPORT_DISPATCH, TYPE_MAP
 from .overrides.nested import (build_nested_overrides)
 from .dialogue.quest import compute_quest_priorities, convert_QUST, package_host
-from .packages.converter import forces_greet, latches_when_done
+from .packages.converter import forces_greet, latches_after_greeting, latches_when_done
 from .record_types.items import is_engine_form
-from .packages.done_latch import create_latch, latch_condition, latch_vmad
+from .packages.done_latch import (create_deferred_latch, create_latch,
+                                  force_greet_latch_vmad, latch_condition, latch_vmad)
 from .packages.hosts import armed_gate, create_armed_faction, write_forced_lists
 from .dialogue.morrowind_sidecar import is_tes3_export, write_morrowind_sidecar
 from .actors.attribute_tables import (write_attribute_tables, write_chargen_table,
@@ -336,7 +337,8 @@ def _without_marker_doors(by_type: dict) -> dict:
 
 
 def _latch_pack(st, rec: dict) -> None:
-    """Gives a package its (VMAD, CTDA) completion gate: armed faction, or Once Per Day latch global."""
+    """Gives a package its (VMAD, CTDA) completion gate: armed faction, Once Per Day latch,
+    or (a source-unflagged force greet) the conversation-armed retire latch."""
     fid = get_formid(rec, 'FormID')
     if fid in st.pack_plan.armed:
         faction = st.pack_plan.armed_factions[fid] = create_armed_faction(st.writer, fid)
@@ -344,6 +346,9 @@ def _latch_pack(st, rec: dict) -> None:
     elif latches_when_done(rec, st.pack_ctx):
         latch = create_latch(st.writer, fid)
         st.pack_ctx.done_latches[fid] = (latch_vmad(latch), latch_condition(latch))
+    elif latches_after_greeting(rec):
+        latch = create_deferred_latch(st.writer, fid)
+        st.pack_ctx.done_latches[fid] = (force_greet_latch_vmad(latch), latch_condition(latch))
 
 
 def _convert_pack(st, export_dir: str, phase_done, skip_types) -> None:

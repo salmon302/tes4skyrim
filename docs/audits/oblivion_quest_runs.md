@@ -795,7 +795,7 @@ there is the CASE or the HARNESS first; from SE03 on, treat a failure as a likel
 | wr, gt, wr2, gs (11-24) | se03a_chamber1 on the two fixes (scripts + 1 import: 0 FormIDs moved / gone / new, 25 records' VMADs gained carrier properties) | see text | 🟢 Papyrus.0.log clean (0 dumps). Traced runs gt_1-3 (Debug.Trace on the instance only): the Gnarl saw all three Go flags at 2 within 0.1-0.4 s of the last write every time; windows lasted 1-6 real s. Its pass comes only every ~0.65 s (each pass reads the actors' variables, which waits on their busy scripts), so the 200-pass alpha fade (StartMeUp 7 -> 8) takes minutes: gt_3 reached stage 15 just after the case's 9000-tick cap -> cap raised to 18000 (a wait, not pace). Still lost twice (wr_1, wr2_2): no moment with all three at 2 -- the Gnarl's Follow of Lewin (SE03GnarlWideWander, Follow, count 100) keeps the growing Gnarl on him and pushes him off his route (wr2_2: Lewin 800 off course). In Oblivion the Gnarl is a Speed-25 creature (~236 u/s run vs Lewin's 316) and falls behind. A/B with the Gnarl's SpeedMult 50 by console: race won 3/3 (gs). THIRD STOP, measured live (gk_1): Grommok frozen 10 units INSIDE the entry ramp's collision (floor 273, he at 263.2, x -5816 on the stair from RuinsDOORshort01 down into XPXedilian01), engine package type 36 (MovementBlocked); evp, resetai, SetPos z and a player 255 away do nothing, MoveTo his marker frees him and stage 12 follows at once. Same signature as Baurus's stair stalls (35_4, 60a). Route picture: temp/si/nudge/xedilian01_grommok_walk.png (whole cell), _zoom.png. route_pic's predictor counts the initially disabled SE03CollisionBox02 as solid ("collision ahead" at -5551) = a tool gap. 🛑 OPEN, put to the user: (a) actor speeds from Speed/Athletics (NPCs and creatures), (b) actors sinking into ramps/steps at test pace |
 
 ---------------------------------------------------------------------------------------------------------
-# QUESTS -- OBLIVION FIGHTERS GUILD (temp/fg_quest, first test 11-30)
+# QUESTS -- OBLIVION FIGHTERS GUILD (now tes_runtime/tes/testdata/quests/oblivion_guilds; first test 11-30 from temp/fg_quest, corpus promoted 12-03. The numbered files are the one chain (folder-mode runs them in name order); the zz_* files are standalone regression probes -- run one per file with its own --load save, never folder-mode. Rows below cite the old temp/ paths as written.)
 
 ## FGC01Rats "A Rat Problem" (0000_rats.tes4test) -- COMPLETE (stage 110, 11-30)
 - Cases: join .. quill_suspect PASS earlier; checkpoint `mwtest_fg_rats_quill_suspect` (stage 70). watch_drop
@@ -945,15 +945,27 @@ there is the CASE or the HARNESS first; from SE03 on, treat a failure as a likel
   then 41 with Martin's speeches played and gate*Grunt 2/2, convDone 0, plus an engine read
   exception C0000005 in the fail dump) = the KNOWN pile-up open item (31f; "blocks clean full runs
   more often than not"), not this fix -- mq14/mq15/mq16 NOT REACHED this arc.
-- CROSS-BEAT LATCH (MEASURED -- census refinement): `MQ06JauffreWaitForPlayer`'s latch reads
-  1000000 in the take_xarxes checkpoint although its own conversation never opened before that save
-  (no Jauffre conversation exists anywhere earlier in the session) -- an earlier registered greet's
-  scene event retired it across beats of the SAME quest. The census claim weakens: same-quest is
-  NOT same-beat, and the scene event is plugin-wide. No verified case failed from it this arc
-  (mq06_return_martin passes from the checkpoint with the latch set; baurus_speech 3/3 with the 87
-  re-greet unregistered-and-firing) -- NEXT DESIGN QUESTION for the user: narrow the scene event
-  (quest-scoping does NOT separate these two; options are a registration-time window or accepting
-  late siblings).
+- CROSS-BEAT LATCH -- FOUND AND FIXED (refinement round 12-03, one ledger row per run):
+  (a) CAUSE, MEASURED: `MQ06JauffreWaitForPlayer`'s latch read 1000000 in the take_xarxes
+  checkpoint although its own conversation never opened before that save -- Harrow's shrine beat
+  (LakeArrius cells) broadcast plugin-wide and retired it across cells; same-quest is NOT
+  same-beat. (b) SCOPE MEASUREMENT (temp/fg_stuck/beat_scope_census.py + beat_gates.py): topic
+  DEAD (both beats' lines on DIAL 000000C8), registration window REJECTED (queue spans up to
+  ~20 s vs the casualty's 10 s, and a 30 s window rejected Rienna's late engine pick),
+  CELL CHOSEN (queue = DesolateMine 00028869 one cell; casualty = LakeArrius* vs WeynonPriory*).
+  Refinement shipped: receivers scope on the opener's parent cell; retiring also evps the greet
+  actor (evict late in-flight picks); the watcher delivers scene until 120 s after the beat's
+  close (bounded 600 s) and answers a fresh registration's `TES4GreetSceneAsk` on the spot.
+  (c) VALIDATION rows: scope_keep snapshot partial (Rienna unregistered -- the rejected-window
+  evidence), scope2 PERFECT queue snapshot but case FAIL (late adjacent sibling opened at the
+  gate release -- the eviction+ask hole), scope3 case PASS with partial queue, scope4 PASS +
+  full queue (3 latches 1000000, pool cleared, Jauffre 0); rcscope chain x3 = **3/3 non-vacuous**
+  (Elidor "Well done" 717, Rienna "Well, they're all taken care of now" 786, Elidor 789, quiet
+  tails); scope_mq06 chain doorkeeper..take_xarxes 4/4 with **Jauffre 0 / Harrow 1e6**, then
+  scope_return PASS with Jauffre's own greeting at tick 218 ("Thank Talos you've returned
+  safely!"); baurus2 x3 = 3/3 (87 re-greet heard, tick 1376); report_probe 2/2; resurrection 1/1.
+  Drift unchanged (scripts-only round: 78 identical, QUST +1 vs the A-i build, 0 moved/0 gone).
+  Residual documented, no measured instance: two beats sharing a cell (the CharacterGen group).
 
 ## Item-drop escort spot checks (11-30) -- RESOLVED: PSDT duration-0 window fix (cause + before/after below)
 - Case temp/fg_quest_probe/zz_escort_spot.tes4test (3 cases from mwtest_fgc06_report):

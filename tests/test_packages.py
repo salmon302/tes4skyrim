@@ -4,6 +4,7 @@ Every invariant asserted here was verified against real Skyrim.esm records (see
 docs/commentary/tes5_import_package.md); the constants are not guesses.
 """
 
+import os
 import struct
 
 import pytest
@@ -690,3 +691,93 @@ def test_forced_greet_pool_outranks_the_package_host():
     from tes5_import.packages import hosts
     assert force_greets.POOL_PRIORITY == 100
     assert hosts.HOST_PRIORITY < force_greets.POOL_PRIORITY
+
+
+# --- The greeting-beat scene retire ---------------------------------------
+
+def _static(name: str) -> str:
+    """A shipped static .psc source, as text."""
+    return open(os.path.join('script_convert', 'static_scripts', name),
+                encoding='utf-8').read()
+
+
+def _event(src: str, name: str) -> str:
+    """The body of one `Event <name>` block."""
+    return src.split('Event ' + name, 1)[1].split('EndEvent', 1)[0]
+
+
+def test_scene_retire_latches_the_beats_queue_only():
+    """One open conversation: the opener latches and broadcasts on itself; receivers latch only in its cell.
+
+    The cell signal separates every measured site: the FGC06 queue is one cell
+    (DesolateMine), the MQ06 Jauffre casualty is in another, both beats speak
+    topic 000000C8 (topic cannot separate them), and a registration window
+    rejected a same-beat member whose engine pick ran late -- evidence in
+    docs/commentary/tes5_import_package.md#force-greet-scene-retire.
+    No wait may sit in a package fragment (latents die with the picking stack).
+    """
+    hold = _static('TES4_ForceGreetHold.psc')
+    assert 'RegisterForModEvent("TES4GreetOpen"' in hold
+    assert 'RegisterForModEvent("TES4GreetFired"' in hold
+    assert 'SendModEvent("TES4GreetSceneAsk")' in hold
+    assert 'TES4_speakRetire()' in _event(hold, 'OnGreetOpened(')
+    speak = hold.split('Function TES4_speakRetire()')[1].split('EndFunction')[0]
+    assert 'TES4_retire()' in speak and 'IsInDialogueWithPlayer' in speak
+    assert 'TES4_greetActor.SendModEvent("TES4GreetFired")' in speak
+    retire = hold.split('Function TES4_retire()')[1].split('EndFunction')[0]
+    assert 'EvaluatePackage()' in retire
+    fired = _event(hold, 'OnGreetFired(')
+    assert 'akSender as ObjectReference' in fired
+    assert 'beatCell != TES4_greetActor.GetParentCell()' in fired
+    assert 'TES4_retire()' in fired
+    assert 'Utility.Wait' not in hold and 'WaitMenuMode' not in hold
+
+
+def test_greet_open_watch_raises_the_edge_and_repeats_from_the_opener():
+    """The watcher raises TES4GreetOpen at the gate's rising edge and re-broadcasts on the opener, span re-armed at the beat's close."""
+    watch = _static('TES4_GreetOpenWatch.psc')
+    update = _event(watch, 'OnUpdate(')
+    assert 'SendModEvent("TES4GreetOpen")' in update
+    assert 'TES4_sceneOpener.SendModEvent("TES4GreetFired", "watch")' in update
+    assert 'RegisterForModEvent("TES4GreetFired"' in update
+    assert 'TES4_deliveryLive()' in update
+    assert 'RegisterForSingleUpdate(0.5)' in watch
+    assert 'now - TES4_sceneBorn >= TES4_SCENE_MAX' in watch
+    assert 'asArg != "watch"' in _event(watch, 'OnGreetFired(')
+    assert 'TES4_sceneOpener = akSender' in _event(watch, 'OnGreetFired(')
+    ask = _event(watch, 'OnSceneAsk(')
+    assert 'TES4_sceneOpener.SendModEvent("TES4GreetFired", "watch")' in ask
+    assert 'RegisterForModEvent("TES4GreetSceneAsk"' in watch
+
+
+def test_pool_arm_leaves_the_beat_only_in_place_and_out_of_conversation():
+    """The StartConversation arm clears its slot only for an in-cell scene, and never while its own conversation is open."""
+    done = _static('TES4_ForceGreetDone.psc')
+    fired = _event(done, 'OnGreetFired(')
+    assert 'TES4_greetActor.IsInDialogueWithPlayer()' in fired
+    assert 'beatCell != TES4_greetActor.GetParentCell()' in fired
+    assert 'TES4_clearSlot' in fired
+    assert 'TES4_greetActor.SendModEvent("TES4GreetFired")' in _event(done, 'OnGreetOpened(')
+
+
+def test_greet_open_watch_quest_carries_its_script():
+    """The watcher quest is start-enabled and its attached script binds the dialogue gate global."""
+    from tes5_import.base.owned_records import (
+        GREET_WATCH_SCRIPT,
+        WELL_KNOWN_PROPERTIES,
+        create_greet_open_watch,
+    )
+    from tes5_import.base.writer import PluginWriter
+    had = 'TES4DialogueOpen' in WELL_KNOWN_PROPERTIES
+    WELL_KNOWN_PROPERTIES.setdefault('TES4DialogueOpen', 0x05000000)
+    try:
+        writer = PluginWriter(masters=['Skyrim.esm'])
+        fid = create_greet_open_watch(writer)
+        rec = writer.records_of('QUST')[0]
+    finally:
+        if not had:
+            WELL_KNOWN_PROPERTIES.pop('TES4DialogueOpen', None)
+    assert rec[12:16] == struct.pack('<I', fid)
+    assert b'TES4GreetOpenWatch\x00' in rec
+    assert GREET_WATCH_SCRIPT.encode('ascii') in rec
+    assert struct.unpack('<H', _first(_subrecords(rec), 'DNAM')[:2])[0] == 0x0011

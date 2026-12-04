@@ -1,0 +1,108 @@
+# FGC06Courier "The Desolate Mine" (export/Oblivion.esm).
+#
+# Chain, measured from the export:
+#  - Started at FGD00JoinFG completion (with FGC01Rats), sits at stage 0.
+#  - INFO 00027F86 on topic "Contract" (stage == 0, GetIsID BurzGroKhash)
+#    sets stage 10: enables Rienna / Elidor / Brag in the Desolate Mine,
+#    shows the map marker and gives the player the three weapons.
+#  - Rienna's INFO 00028871 on "Weapons Shipment" (GetIsID Rienna,
+#    stage < 20) sets stage 20 and takes the bow.
+#  - Each of Elidor / Brag: their "Weapons Shipment" line offers the choices
+#    "Give sword." (00028868) and "Give hammer." (0002886A); clicking one
+#    runs the give (gaveweapon +1, weapon moves fighter <- player). Rienna's
+#    bow does not count, so FGC06Script sets stage 30 at gaveweapon == 2.
+#  - The 10 goblins (9 FGC06Goblin + 1 FGC06GoblinBoss, ACRE in DesolateMine)
+#    carry FGC06GoblinScript OnDeath -> goblinsdead; FGC06Script sets 40 at
+#    goblinsdead >= 10 (and StartConversation Rienna if at stage 30).
+#  - Report: INFO 00028889 on "Contract" (stage >= 40 && < 100, Burz) sets
+#    100 when no fighter died (00027F85 sets 110 with casualties).
+
+# Burz gro-Khash gives the contract (Cheydinhal Fighter's Guild).
+case fgc06_contract
+run
+player.moveto BurzGroKhashRef1
+approach BurzGroKhashRef1
+talk BurzGroKhashRef1
+wait 60
+ask "Contract"
+until 900 GetStageDone FGC06Courier 10
+bye if open
+end
+
+# Rienna takes the bow; the mine loads with coc (the case stays inside one
+# cell so no loading door is involved).
+case fgc06_rienna
+run
+coc DesolateMine
+approach RiennaREF
+talk RiennaREF
+wait 60
+ask "Weapons Shipment"
+until 900 GetStageDone FGC06Courier 20
+bye if open
+end
+
+# Arm Elidor and Brag: the offering line lists the give choices once it has
+# spoken, the choice's result runs at its last line (until, not expect), and
+# his speech is over before the conversation is closed for the next mover.
+case fgc06_weapons
+run
+player.moveto ElidorREF
+approach ElidorREF
+talk ElidorREF
+wait 60
+ask "Weapons Shipment"
+ask "Give sword."
+until 300 ElidorREF.IsTalking == 0
+bye if open
+run
+player.moveto BragGroBhargREF
+approach BragGroBhargREF
+talk BragGroBhargREF
+wait 60
+ask "Weapons Shipment"
+ask "Give hammer."
+until 900 GetStageDone FGC06Courier 30
+bye if open
+end
+
+# Clear the mine: all ten goblins by FormID (no EditorIDs), then FGC06Script
+# sets 40. The greeters' AI walk stalls in the kill cluster (type-36
+# MovementBlocked displacement measured; a stalled walk is not a quest bug), so
+# the player joins the companion -- with the player at Elidor's side the beat
+# opens on the first poll (measured, temp/fg_stuck/aii_prox.out). The tail then
+# REQUIRES the beat (non-vacuity: a greeting that never arrives fails the run),
+# hears the line out as a player would, and requires the quiet afterwards.
+case fgc06_clear
+run
+coc DesolateMine
+00048F41.kill
+00048F43.kill
+00048F44.kill
+00048F45.kill
+000288A4.kill
+000288A5.kill
+000288A6.kill
+000288A7.kill
+000288A8.kill
+000027D9.kill
+until 3600 GetStageDone FGC06Courier 40
+run
+player.moveto ElidorREF
+until 900 GetGlobalValue TES4DialogueOpen == 1
+wait 30
+bye if open
+until 900 GetGlobalValue TES4DialogueOpen == 0
+end
+
+# Report back to Burz: the no-casualties line 00028889 sets 100.
+case fgc06_report
+run
+player.moveto BurzGroKhashRef1
+approach BurzGroKhashRef1
+talk BurzGroKhashRef1
+wait 60
+ask "Contract"
+until 900 GetStageDone FGC06Courier 100
+bye if open
+end

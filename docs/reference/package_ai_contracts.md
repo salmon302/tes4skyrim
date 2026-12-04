@@ -218,37 +218,55 @@ Guarded by `tests/test_dialog.py::TestForceGreetOncePerDay` — one test that th
 force greet keeps the latch, one that ordinary quest-gated packages still lose
 it (the Renault fix must survive).
 
-**Scene retire (shipped 2026-12-03): a source-unflagged force greet fires once
-and retires permanently once a conversation of the beat opens.** MEASURED: one
+**Scene retire (shipped 2026-12-03): one beat, one conversation speaks; the
+rest of that beat's queue retires; other beats' greets survive.** MEASURED: one
 beat can queue several greets -- FGC06Courier's three Find-to-player packages
 all gate on `goblinsdead >= 10` (export PACK 000292CB/CC/D0, identical
 conditions), and FGC06Script adds `RiennaRef.StartConversation Player Greeting`
 on top. After the player closes the first conversation, the gate release
 re-picked the next still-valid greet and it sat open forever -- that is the
-fgc06_clear loop. Shipped mechanism, static scripts plus one quest:
+fgc06_clear loop. The scope signal is PLACE: the scene event is sent ON the
+opener, and a receiver retires only in the opener's parent cell. Topic cannot
+separate beats (every measured beat line sits on DIAL 000000C8, including the
+MQ06 casualty's) and a registration-time window separated nothing (it rejected
+a same-beat member whose engine pick ran late) -- the separation data and the
+casualty timeline are in
+[tes5_import_package.md](../commentary/tes5_import_package.md#force-greet-scene-retire).
+Shipped mechanism, static scripts plus one quest:
 
 - `TES4_ForceGreetHold` (the source greet's OnBegin fragment) registers for
-  `TES4GreetOpen` and `TES4GreetFired`. The listener whose own actor is in
-  dialogue latches its `TES4PackDone_*` global to 1000000 and broadcasts the
-  scene; the `TES4GreetFired` handler latches with NO actor filter, so every
-  registered greet retires the moment one conversation opens.
-- `TES4_ForceGreetDone` (the pool arm) clears its alias slot on the same event,
-  but only while its own actor is NOT in dialogue -- a mid-conversation scene
-  never pulls the speaker's own package out from under it, and its OnEnd keeps
-  the normal retire.
+  `TES4GreetOpen` and `TES4GreetFired` and pulls the current scene with
+  `TES4GreetSceneAsk` at registration. The listener whose own actor is in
+  dialogue latches its `TES4PackDone_*` to 1000000, broadcasts the scene on
+  its actor, and `EvaluatePackage()`s so an in-flight late pick is evicted
+  before it can open; the `TES4GreetFired` handler latches (and evicts) only
+  when the sender stands in the same parent cell.
+- `TES4_ForceGreetDone` (the pool arm) clears its alias slot under the same
+  cell scope, never while its own actor is in dialogue, and evps after the
+  clear; its OnEnd keeps the normal retire.
 - `TES4GreetOpenWatch` (start-enabled quest, attached script
-  `TES4_GreetOpenWatch`, 0.5 s poll on `TES4DialogueOpen`) raises
-  `TES4GreetOpen` on the gate's rising edge and re-broadcasts `TES4GreetFired`
-  for 30 s after any latch, tagged `asArg="watch"` so its own receipt cannot
-  extend the window -- a sibling that picks late at the gate release still
-  retires before it can walk.
+  `TES4_GreetOpenWatch`, 0.5 s poll) raises `TES4GreetOpen` on the gate's
+  rising edge and delivers `TES4GreetFired` from the first scene until 120 s
+  after the beat's closing edge (bounded at 600 s from the first scene),
+  always sent ON the original opener and tagged `asArg="watch"` so its own
+  receipt never extends the span -- a sibling that picks at the gate release
+  or the conversation-end re-check retires before it can open.
+
+**Found-and-fixed casualty (the cross-beat instance):** under the first,
+unscoped scene retire, `MQ06JauffreWaitForPlayer` latched at 1000000 in the
+mq06_take_xarxes checkpoint although its own conversation had never opened --
+Harrow's shrine beat (LakeArrius) had broadcast across quests and retired it
+across cells (MEASURED, temp/fg_stuck/scope_mq06.out lineage). Under the cell
+scope the same chain leaves his latch at 0 while Harrow's own latch reads
+1000000, and his greeting fires at its own moment ("Thank Talos you've returned
+safely!", mq06_return_martin).
 
 No wait may appear anywhere in this path: latents die with the package-pick
 stack (three-way MEASURED evidence in
 [tes5_import_package.md](../commentary/tes5_import_package.md#force-greet-scene-retire)).
 Live proof: all three FGC06 latches read 1000000 with the pool slot cleared
-(temp/fg_stuck/aii_snap3), and fgc06_clear passed 3/3 non-vacuous with quiet
-tails (temp/fg_stuck/rcscene5_batch.out).
+(temp/fg_stuck/scope4_keep.out), and fgc06_clear passed 3/3 non-vacuous with
+spoken stage-40 lines in every run (temp/fg_stuck/rcscope_batch.out).
 
 Alternatives if the permanent per-beat retire is vetoed: retire per package
 (each greet may fire once, sequentially -- a late sibling then still opens one

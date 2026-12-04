@@ -1,0 +1,204 @@
+# FGD01Default "Report for duty" + FGD02DandD "Causing trouble" (export/Oblivion.esm).
+#
+# Chain, measured from the export (quest_brief + temp/fg_quest/infos.py):
+#  - FGConversationScript starts FGD01Default when the contract counter fills
+#    after FGC06Courier; stage 5 is that start.
+#  - Rank gate: Modryn's Duties answer INFO 00024289 ("I want you to contact
+#    Maglir", adds topic Maglir) needs GetFactionRank(FightersGuild) >= 2 and
+#    FGConversations.FGFacRep >= 2 (var 1), FGD01Default < 20. The Journeyman
+#    promotion INFO 00033565 (Advancement topic, speaker Azzan/Burz/Modryn)
+#    needs rank 1 and FGFacRep == 6 -- FGC01/02/06 each add 2, so the save
+#    stands at 6 and one Advancement asks gives rank 2.
+#  - Modryn's greeting INFO 0002A2AC (player in Fighters Guild) adds topic
+#    Duties; Vilena's Duties answer 0000344B sets stage 10.
+#  - Modryn Duties 00024289 -> adds Maglir; his Maglir answer 0002428A
+#    (stage < 20) -> adds Defaulted; his Defaulted answer 0002428F -> 20.
+#  - Stage 30 (a Skingrad street citizen's Maglir answer) is journal text and
+#    gates nothing; skipped.
+#  - Maglir (SkingradWestWealdInn): Defaulted answer 00024291 adds topic
+#    "Brenus Astis' Journal"; his 00024292 sets 40, enables
+#    BrenusAstisJournalREF (FallenRockCave) and shows the map.
+#  - FGD01DefaultScript sets 50 once the player carries the journal.
+#  - Modryn Defaulted 00024290 (stage 50..99, has journal) offers
+#    "I completed the task. Here's the journal." -> INFO 00024295 -> 100,
+#    which starts FGD02DandD and stops FGD01Default.
+#  - FGD02: Modryn Duties 0002C7E3 (rank >= 2, FGFacRep >= 4, FGD02 < 10)
+#    adds Causing trouble; his Causing trouble 0002C7C4 (stage 0) -> 10 and
+#    adds the three names; Margarte's Causing trouble 000535F2 (not in the
+#    Five Claws, in LeyawiinFaction, not guild) -> 20 (Vantus would answer
+#    both 000535F1 and 0002C7B0 at stage 10, so the townsperson is used).
+#  - Vantus (LeyawiinFiveClawsLodge): Causing trouble 0002C7B0 (10..49)
+#    adds Blackwood Company; 0002C7BB (stage < 50) -> 50 with the choice
+#    "You need work to keep busy." (0002C7CA) -> 55, which adds
+#    "Fighters Guild Jobs".
+#  - Margarte's jobs lines: 0002C7A0 (disposition >= 40) or 000535F0 (below
+#    40, in a Leyawiin cell) -> 70; 00071096 (player carries >= 5 Ectoplasm,
+#    stage 70) -> 75 and takes them; Vantus 0002C7B9 -> 80; Modryn
+#    0002AE34 (80..99) -> 100, which starts FGC03Thieves and FGC07Heirloom.
+
+# One Advancement at rank 1: the Journeyman line (FGFacRep == 6).
+case fgd01_promote
+run
+player.moveto ModrynOreynRef
+approach ModrynOreynRef
+talk ModrynOreynRef
+wait 60
+ask "Advancement"
+hear 600 ModrynOreynRef name you Journeyman
+until 300 ModrynOreynRef.IsTalking == 0
+wait 30
+bye if open
+end
+
+# Vilena assigns the duties (stage 10).
+case fgd01_vilena
+run
+player.moveto VilenaDontonRef
+approach VilenaDontonRef
+talk VilenaDontonRef
+wait 60
+ask "Duties"
+until 900 GetStageDone FGD01Default 10
+bye if open
+end
+
+# Modryn assigns Maglir: Duties adds the Maglir topic, Maglir adds Defaulted,
+# Defaulted sets 20 -- one conversation.
+case fgd01_modryn_assign
+run
+player.moveto ModrynOreynRef
+approach ModrynOreynRef
+talk ModrynOreynRef
+wait 60
+ask "Duties"
+ask "Maglir"
+ask "Defaulted"
+until 900 GetStageDone FGD01Default 20
+bye if open
+end
+
+# Maglir at the West Weald Inn: Defaulted adds the journal topic, the journal
+# answer sets 40 and enables BrenusAstisJournalREF.
+case fgd01_maglir_journal
+run
+coc SkingradWestWealdInn
+player.moveto MaglirREF
+approach MaglirREF
+talk MaglirREF
+wait 60
+ask "Defaulted"
+ask "Brenus Astis' Journal"
+until 900 GetStageDone FGD01Default 40
+bye if open
+end
+
+# Take the journal out of Fallen Rock Cave; FGD01DefaultScript sets 50.
+case fgd01_take_journal
+run
+coc FallenRockCave
+player.moveto BrenusAstisJournalREF
+take BrenusAstisJournalREF
+until 900 GetStageDone FGD01Default 50
+end
+
+# Report to Modryn: the Defaulted topic now offers the two report choices.
+case fgd01_report
+run
+player.moveto ModrynOreynRef
+approach ModrynOreynRef
+talk ModrynOreynRef
+wait 60
+ask "Defaulted"
+ask "I completed the task. Here's the journal."
+until 900 GetStageDone FGD01Default 100
+bye if open
+end
+
+# FGD02 starts: Modryn's Duties answer adds Causing trouble, his Causing
+# trouble line sets 10.
+case fgd02_assign
+run
+player.moveto ModrynOreynRef
+approach ModrynOreynRef
+talk ModrynOreynRef
+wait 60
+ask "Duties"
+ask "Causing trouble"
+until 900 GetStageDone FGD02DandD 10
+bye if open
+end
+
+# Margarte points at the Five Claws (stage 20); her line is the only
+# Causing trouble answer valid for her.
+case fgd02_laylow
+run
+player.moveto MargarteRef
+approach MargarteRef
+talk MargarteRef
+wait 60
+ask "Causing trouble"
+until 900 GetStageDone FGD02DandD 20
+bye if open
+end
+
+# Vantus in the Five Claws: his Causing trouble answer adds Blackwood
+# Company, the Blackwood answer sets 50 with the choice that sets 55 and
+# adds Fighters Guild Jobs.
+case fgd02_confront
+run
+coc LeyawiinFiveClawsLodge
+player.moveto VantusPreliusREF
+approach VantusPreliusREF
+talk VantusPreliusREF
+wait 60
+ask "Causing trouble"
+ask "Blackwood Company"
+ask "You need work to keep busy."
+until 900 GetStageDone FGD02DandD 55
+bye if open
+end
+
+# Margarte takes the ingredient contract (70), then the player hands over
+# five Ectoplasm in the same conversation (75).
+case fgd02_margarte_jobs
+run
+player.moveto MargarteRef
+player.additem 0001EBFE 5
+approach MargarteRef
+talk MargarteRef
+wait 60
+ask "Fighters Guild Jobs"
+until 300 GetStageDone FGD02DandD 70
+wait 30
+ask "Fighters Guild Jobs"
+until 900 GetStageDone FGD02DandD 75
+bye if open
+end
+
+# Vantus takes the long-term contract (80).
+case fgd02_tell_vantus
+run
+coc LeyawiinFiveClawsLodge
+player.moveto VantusPreliusREF
+approach VantusPreliusREF
+talk VantusPreliusREF
+wait 60
+ask "Fighters Guild Jobs"
+until 900 GetStageDone FGD02DandD 80
+bye if open
+end
+
+# Final report: Modryn's Causing trouble line sets 100, which starts
+# FGC03Thieves and FGC07Heirloom and stops FGD02DandD.
+case fgd02_report
+run
+player.moveto ModrynOreynRef
+approach ModrynOreynRef
+talk ModrynOreynRef
+wait 60
+ask "Causing trouble"
+until 900 GetStageDone FGD02DandD 100
+wait 60
+expect GetQuestRunning FGC03Thieves == 1
+bye if open
+end

@@ -252,6 +252,38 @@ def create_dialogue_open_global(writer: PluginWriter, master_index=None) -> dict
     return {DIALOGUE_OPEN_GLOBAL: fid}
 
 
+#: The watcher quest that broadcasts the conversation-open edge, and its attached script.
+GREET_WATCH_QUEST, GREET_WATCH_SCRIPT = 'TES4GreetOpenWatch', 'TES4_GreetOpenWatch'
+
+
+def create_greet_open_watch(writer: PluginWriter, master_index=None) -> int:
+    """The TES4GreetOpenWatch quest; a master's is adopted.
+
+    Start-enabled like TES4DayClock: its script polls TES4DialogueOpen and
+    broadcasts TES4GreetOpen on the rising edge, which the force-greet
+    packages' TES4_ForceGreetHold listens for to retire their latch.
+    Created only where Papyrus ships (a TES3 export compiles no scripts).
+    See: docs/reference/package_ai_contracts.md#a-force-greet-must-be-able-to-retire
+    """
+    from script_convert.pipeline import build_vmad_quest_fragments
+    adopted = (master_index.find_by_edid(b'QUST', GREET_WATCH_QUEST)
+               if master_index is not None else 0)
+    if adopted:
+        return adopted
+    fid = writer.derive_formid('SYNTH_QUST', GREET_WATCH_QUEST)
+    props = {DIALOGUE_OPEN_GLOBAL: WELL_KNOWN_PROPERTIES[DIALOGUE_OPEN_GLOBAL]}
+    subs = pack_string_subrecord('EDID', GREET_WATCH_QUEST)
+    subs += pack_subrecord('VMAD', build_vmad_quest_fragments(
+        GREET_WATCH_QUEST, [], None,
+        attached_script=(GREET_WATCH_SCRIPT, props), quest_fid=fid))
+    subs += pack_string_subrecord('FULL', 'TES4 Greet Open Watch')
+    subs += pack_subrecord('DNAM', struct.pack('<HBBII', 0x0011, 0, 0, 0, 0))
+    subs += pack_subrecord('NEXT', b'')
+    subs += pack_subrecord('ANAM', struct.pack('<I', 0))
+    writer.add_record('QUST', pack_record('QUST', fid, 0, subs))
+    return fid
+
+
 #: The ForceCombat faction pair's EditorIDs: (attackers, victims).
 _FORCE_COMBAT_EDIDS = ('TES4ForceCombatAttackers', 'TES4ForceCombatVictims')
 

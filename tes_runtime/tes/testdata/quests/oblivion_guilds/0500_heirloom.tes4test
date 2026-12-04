@@ -1,0 +1,99 @@
+# FGC07Heirloom "Amelion's Debt" (export/Oblivion.esm).
+#
+# Chain, measured from the export (quest_brief + temp/fg_quest/infos.py +
+# temp/fg_quest/topic_reveal.py + SCPT.txt):
+#  - Started at FGD02DandD stage 100 (asserted in-game, fg_11), sits at 0.
+#    FGC03's first case promotes to Swordsman (rank >= 3), which 00009218
+#    needs; 0400 runs before 0500 in name order.
+#  - Burz gro-Khash's Contract answer INFO 00009218 (FGC07Heirloom == 0,
+#    FGC06Courier >= 100, rank >= 3, GetIsID BurzGroKhash 00024167) sets 10
+#    and AddTopics "Biene Amelion".
+#  - Biene Amelion (Water's Edge, ACHR BieneAmelionREF) has a GREETING
+#    INFO 000091F2 that AddTopics "Debt"; her Debt answer INFO 000091F7
+#    offers the choices "Where is your father?" and "How much is the debt?";
+#    the father's answers 000091F8 / 000146B3 AddTopic "Sword and Armor";
+#    her Sword and Armor answers 000091F1 (player gold >= 1000) / 000091FC
+#    set stage 20 and offer "Where are the sword and armor?" (and, with gold,
+#    "Take this money for your debt."); 000091FD sets 25 + ShowMap
+#    AmelionTombMapMarker. The money choice (000091FE -> 40) is the other
+#    branch and is not taken here.
+#  - Stage 30: FGC07Script (SCPT) sets 30 while stage is 20..29 and the player
+#    carries FGC07AmelionSword (000091FA) and FGC07AmelionCuirass (000091FB).
+#    Both are placed in cell 00016C39 AmelionFamilyTomb02: REFR 00016C3C
+#    (sword) and REFR 00016C3B (cuirass).
+#  - Give: at stage 30 her Sword and Armor answer 000091D4 (gold >= 1000)
+#    offers "Here are the sword and armor."; 00009213 removes both items and
+#    sets 50.
+#  - Report: Burz's Biene Amelion answer 000091CF (stage == 50) sets 100
+#    (+2 FGFacRep, stops FGC07Heirloom).
+
+# Burz gives the contract (Cheydinhal Fighter's Guild). Topic "Contract" was
+# learned in fgc06_contract (0200).
+case fgc07_contract
+run
+player.moveto BurzGroKhashRef1
+approach BurzGroKhashRef1
+talk BurzGroKhashRef1
+wait 60
+ask "Contract"
+until 900 GetStageDone FGC07Heirloom 10
+bye if open
+end
+
+# Biene: greeting adds Debt, the Debt answer offers the father choice, his
+# answer adds Sword and Armor, her answer sets 20, the choice sets 25. Gold
+# keeps 000091F1 (both choices) as her valid line.
+case fgc07_biene
+run
+player.additem 0000000F 2000
+player.moveto BieneAmelionREF
+approach BieneAmelionREF
+talk BieneAmelionREF
+wait 60
+ask "Debt"
+ask "Where is your father?"
+ask "Sword and Armor"
+ask "Where are the sword and armor?"
+until 900 GetStageDone FGC07Heirloom 25
+bye if open
+end
+
+# Take both items from the tomb; coc first (the refs are non-persistent), then
+# FGC07Script's poll sets 30 once the player carries them.
+case fgc07_tomb
+run
+coc AmelionFamilyTomb02
+player.moveto 00016C3C
+take 00016C3C
+run
+player.moveto 00016C3B
+take 00016C3B
+until 900 GetStageDone FGC07Heirloom 30
+end
+
+# Hand the items over: stage 30's Sword and Armor line (gold >= 1000) offers
+# the give choice; its result runs at the last line, so until, not expect.
+case fgc07_give
+run
+player.additem 0000000F 2000
+player.moveto BieneAmelionREF
+approach BieneAmelionREF
+talk BieneAmelionREF
+wait 60
+ask "Sword and Armor"
+ask "Here are the sword and armor."
+until 900 GetStageDone FGC07Heirloom 50
+bye if open
+end
+
+# Burz pays out (stage 100, the Biene Amelion answer 000091CF).
+case fgc07_report
+run
+player.moveto BurzGroKhashRef1
+approach BurzGroKhashRef1
+talk BurzGroKhashRef1
+wait 60
+ask "Biene Amelion"
+until 900 GetStageDone FGC07Heirloom 100
+bye if open
+end

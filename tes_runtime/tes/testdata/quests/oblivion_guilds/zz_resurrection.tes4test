@@ -1,0 +1,26 @@
+# 3d resurrection check (fg_15's shape): re-ask "Contract" on the COMPLETED
+# FGC06Courier (Stopped @100 in the loaded save) and confirm FGC06Courier
+# stays Stopped with its variables intact -- no poll/stale-line resurrection.
+case zz_contract_resurrection
+run
+player.moveto BurzGroKhashRef1
+approach BurzGroKhashRef1
+talk BurzGroKhashRef1
+wait 60
+ask "Contract"
+wait 300
+bye if open
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier == 0
+expect GetStageDone FGC06Courier 100
+expect FGC06Courier.goblinsdead == 10
+expect FGC06Courier.gaveweapon == 2
+wait 600
+run
+sqv FGC06Courier
+expect GetQuestRunning FGC06Courier == 0
+expect GetStageDone FGC06Courier 100
+expect FGC06Courier.goblinsdead == 10
+expect FGC06Courier.gaveweapon == 2
+end

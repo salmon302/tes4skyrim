@@ -1454,6 +1454,14 @@ def latches_when_done(rec: dict, ctx: PackContext) -> bool:
     return not forces_greet(rec)
 
 
+def latches_after_greeting(rec: dict) -> bool:
+    """A source-unflagged force greet retires on its latch, armed when its conversation opens.
+
+    See: docs/reference/package_ai_contracts.md#a-force-greet-must-be-able-to-retire
+    """
+    return forces_greet(rec) and not get_int(rec, 'PKDT.Flags') & T4_ONCE_PER_DAY
+
+
 def forces_greet(rec: dict) -> bool:
     """An Ambush or Find aimed at the player: Oblivion's scripted walk-up that opens a conversation."""
     return get_int(rec, 'PKDT.Type', -1) in (T4_AMBUSH, T4_FIND) and _targets_player(rec)
